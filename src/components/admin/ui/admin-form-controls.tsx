@@ -174,6 +174,7 @@ export interface AdminSelectFieldProps<T extends string = string> {
   value: T;
   onChange: (value: T) => void;
   hint?: string;
+  disabled?: boolean;
   className?: string;
 }
 
@@ -186,6 +187,7 @@ export function AdminSelectField<T extends string = string>({
   value,
   onChange,
   hint,
+  disabled = false,
   className,
 }: AdminSelectFieldProps<T>) {
   const selectId = React.useId();
@@ -198,18 +200,25 @@ export function AdminSelectField<T extends string = string>({
       >
         {label}
       </label>
-      <select
-        id={selectId}
-        value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="flex h-10 w-full rounded-xl border-2 border-brand-100 bg-surface-porcelain px-3.5 py-2 font-sans text-xs sm:text-sm font-semibold text-ink-primary shadow-gloss-card transition-all focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-accent-sky/40 cursor-pointer"
-      >
-        {options.map((opt) => (
-          <option key={opt.id} value={opt.id}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+      <div className="relative">
+        <select
+          id={selectId}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value as T)}
+          className="flex h-10 w-full appearance-none rounded-xl border-2 border-brand-100 bg-surface-porcelain pl-3.5 pr-10 py-2 font-sans text-xs sm:text-sm font-semibold text-ink-primary shadow-gloss-card transition-all hover:border-brand-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-accent-sky/40 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {options.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-600"
+          aria-hidden="true"
+        />
+      </div>
       {hint && (
         <p className="text-[11px] font-medium text-ink-secondary">{hint}</p>
       )}

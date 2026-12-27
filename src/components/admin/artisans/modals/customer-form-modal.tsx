@@ -4,7 +4,7 @@ import * as React from "react";
 import { UserPlus, UserRoundPen } from "lucide-react";
 import { AdminFormModal } from "@/components/admin/ui/admin-form-modal";
 import {
-  AdminSelectPills,
+  AdminSelectField,
   AdminTextField,
 } from "@/components/admin/ui/admin-form-controls";
 import { CUSTOMER_STATUS_OPTIONS } from "../constants";
@@ -98,7 +98,7 @@ function CustomerFormModalInner({
       title={isEditing ? "Edit Customer Profile" : "Add New Customer"}
       description={
         isEditing
-          ? "Update contact details and location for this customer."
+          ? "Update contact details, location, or account status for this customer."
           : "Register a customer who can request and book verified artisans."
       }
       icon={
@@ -112,60 +112,61 @@ function CustomerFormModalInner({
       saving={saving}
       onSubmit={handleSubmit}
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <AdminTextField
-          label="Full Name"
-          placeholder="e.g. Amina Bello"
-          value={values.name}
-          onChange={(e) =>
-            setValues((prev) => ({ ...prev, name: e.target.value }))
-          }
-          required
-        />
-        <AdminTextField
-          label="Email Address"
-          type="email"
-          placeholder="amina@example.com"
-          value={values.email}
-          onChange={(e) =>
-            setValues((prev) => ({ ...prev, email: e.target.value }))
-          }
-          required
-        />
-        <AdminTextField
-          label="Phone Number"
-          placeholder="+234 803 000 0000"
-          value={values.phone}
-          onChange={(e) =>
-            setValues((prev) => ({ ...prev, phone: e.target.value }))
-          }
-          required
-        />
-        <AdminTextField
-          label="City / Service Area"
-          placeholder="e.g. Abuja (Wuse II)"
-          value={values.city}
-          onChange={(e) =>
-            setValues((prev) => ({ ...prev, city: e.target.value }))
-          }
-          required
-        />
-      </div>
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <AdminTextField
+            label="Full Name"
+            placeholder="e.g. Amina Bello"
+            value={values.name}
+            onChange={(e) =>
+              setValues((prev) => ({ ...prev, name: e.target.value }))
+            }
+            required
+          />
+          <AdminTextField
+            label="Email Address"
+            type="email"
+            placeholder="amina@example.com"
+            value={values.email}
+            onChange={(e) =>
+              setValues((prev) => ({ ...prev, email: e.target.value }))
+            }
+            required
+          />
+          <AdminTextField
+            label="Phone Number"
+            placeholder="+234 803 000 0000"
+            value={values.phone}
+            onChange={(e) =>
+              setValues((prev) => ({ ...prev, phone: e.target.value }))
+            }
+            required
+          />
+          <AdminTextField
+            label="City / Service Area"
+            placeholder="e.g. Abuja (Wuse II)"
+            value={values.city}
+            onChange={(e) =>
+              setValues((prev) => ({ ...prev, city: e.target.value }))
+            }
+            required
+          />
+        </div>
 
-      {isEditing && (
-        <AdminSelectPills
-          label="Account Status"
-          options={CUSTOMER_STATUS_OPTIONS}
-          value={values.status}
-          onChange={(st) =>
-            setValues((prev) => ({
-              ...prev,
-              status: st as CustomerAccountStatus,
-            }))
-          }
-          columns={3}
-        />
-      )}
+        {isEditing && (
+          <div className="pt-3 border-t border-surface-frost">
+            <AdminSelectField<CustomerAccountStatus>
+              label="Account Status"
+              options={CUSTOMER_STATUS_OPTIONS}
+              value={values.status}
+              onChange={(st) =>
+                setValues((prev) => ({ ...prev, status: st }))
+              }
+              hint="Choose whether this customer can actively book services or is suspended."
+            />
+          </div>
+        )}
+      </div>
     </AdminFormModal>
   );
 }
