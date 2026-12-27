@@ -1,8 +1,10 @@
 "use client";
 
+import * as React from "react";
 import {
   CheckCircle2,
-  Clock,
+  Eye,
+  PauseCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -19,25 +21,27 @@ import {
   AdminTableCell,
   AdminTableHead,
   AdminTableHeader,
+  AdminTablePagination,
   AdminTableRow,
 } from "@/components/admin/ui/admin-data-table";
 import { AdminStatusPill } from "@/components/admin/ui/admin-status-pill";
 import { CtaButton } from "@/components/landing/ui/cta-button";
-import { PillBadge } from "@/components/landing/ui/pill-badge";
+import { useTablePagination } from "@/hooks/admin/use-table-pagination";
 import type { PolicySettingItem } from "./types";
 
 export interface PlatformPoliciesTableProps {
   policies: PolicySettingItem[];
   selectedIds: string[];
-  onToggleSelectAll: (checked: boolean) => void;
+  onToggleSelectAll: (checked: boolean, visibleIds: string[]) => void;
   onToggleSelectOne: (id: string) => void;
   onClearSelection: () => void;
   onDeleteSelected: () => void;
   onOpenCreate: () => void;
-  onLoadIntoForm: (item: PolicySettingItem) => void;
+  onView: (item: PolicySettingItem) => void;
+  onEdit: (item: PolicySettingItem) => void;
   onToggleStatus: (id: string) => void;
   onResetToDefault: (id: string) => void;
-  onDelete: (id: string) => void;
+  onDelete: (item: PolicySettingItem) => void;
 }
 
 export function PlatformPoliciesTable({
@@ -48,171 +52,193 @@ export function PlatformPoliciesTable({
   onClearSelection,
   onDeleteSelected,
   onOpenCreate,
-  onLoadIntoForm,
+  onView,
+  onEdit,
   onToggleStatus,
   onResetToDefault,
   onDelete,
 }: PlatformPoliciesTableProps) {
+  const {
+    page,
+    totalPages,
+    totalItems,
+    startIndex,
+    endIndex,
+    paginatedItems,
+    setPage,
+  } = useTablePagination(policies, { pageSize: 8 });
+
+  const visibleIds = paginatedItems.map((p) => p.id);
   const allSelected =
-    policies.length > 0 && policies.every((p) => selectedIds.includes(p.id));
+    paginatedItems.length > 0 &&
+    paginatedItems.every((p) => selectedIds.includes(p.id));
   const someSelected =
-    policies.some((p) => selectedIds.includes(p.id)) && !allSelected;
+    paginatedItems.some((p) => selectedIds.includes(p.id)) && !allSelected;
 
   return (
-    <div className="mt-4">
-      <AdminDataTable
-        title="Platform Settings & Governance Rules Ledger"
-        subtitle="Inspect active marketplace configuration rules and use the three-dots action menu to edit, pause, or reset any setting."
-        badge={`${policies.length} Rules`}
-        selectedCount={selectedIds.length}
-        bulkActions={
-          <>
-            <CtaButton
-              variant="secondary"
-              size="xs"
-              className="text-accent-error hover:border-accent-error/40 hover:text-accent-error"
-              onClick={onDeleteSelected}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Remove Selected</span>
-            </CtaButton>
-            <button
-              type="button"
-              onClick={onClearSelection}
-              className="text-xs font-bold text-ink-secondary hover:text-brand-900 transition-colors px-1"
-            >
-              Clear
-            </button>
-          </>
-        }
-        headerAction={
-          <CtaButton variant="primary" size="xs" onClick={onOpenCreate}>
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add Setting</span>
+    <AdminDataTable
+      title="Governance Policy Rules"
+      subtitle="Platform rules across fees, dispatch, and KYC. Click any rule to inspect defaults and notes."
+      badge={`${policies.length} Rules`}
+      selectedCount={selectedIds.length}
+      bulkActions={
+        <>
+          <CtaButton
+            variant="secondary"
+            size="xs"
+            className="text-accent-error hover:border-accent-error/40 hover:text-accent-error"
+            onClick={onDeleteSelected}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Remove Selected</span>
           </CtaButton>
-        }
-      >
-        {policies.length === 0 ? (
-          <AdminEmptyState
-            title="No Matching Settings Found"
-            description="Try clearing your search filter or add a new policy rule in the inline form above."
-            icon={<Settings className="h-5 w-5 text-accent-sky" />}
-          />
-        ) : (
-          <AdminTable>
-            <AdminTableHeader>
-              <AdminTableRow>
-                <AdminTableHead className="w-10">
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="text-xs font-bold text-ink-secondary hover:text-brand-900 transition-colors px-1 cursor-pointer"
+          >
+            Clear
+          </button>
+        </>
+      }
+      headerAction={
+        <CtaButton variant="primary" size="xs" onClick={onOpenCreate}>
+          <Plus className="h-3.5 w-3.5" />
+          <span>Add Policy</span>
+        </CtaButton>
+      }
+      footer={
+        <AdminTablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startIndex={startIndex}
+          endIndex={endIndex}
+          onPageChange={setPage}
+          itemLabel="policies"
+        />
+      }
+    >
+      {policies.length === 0 ? (
+        <AdminEmptyState
+          title="No Matching Policy Rules"
+          description="Try adjusting your category filter or add a new policy rule."
+          icon={<Settings className="h-5 w-5 text-accent-sky" />}
+          action={
+            <CtaButton variant="primary" size="xs" onClick={onOpenCreate}>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Policy</span>
+            </CtaButton>
+          }
+        />
+      ) : (
+        <AdminTable>
+          <AdminTableHeader>
+            <AdminTableRow>
+              <AdminTableHead className="w-10">
+                <AdminCheckbox
+                  aria-label="Select visible policies"
+                  checked={allSelected}
+                  indeterminate={someSelected}
+                  onChange={(e) =>
+                    onToggleSelectAll(e.target.checked, visibleIds)
+                  }
+                />
+              </AdminTableHead>
+              <AdminTableHead>Policy Rule</AdminTableHead>
+              <AdminTableHead>Value</AdminTableHead>
+              <AdminTableHead>Status</AdminTableHead>
+              <AdminTableHead className="text-right">Actions</AdminTableHead>
+            </AdminTableRow>
+          </AdminTableHeader>
+          <AdminTableBody>
+            {paginatedItems.map((pol) => (
+              <AdminTableRow
+                key={pol.id}
+                isSelected={selectedIds.includes(pol.id)}
+              >
+                <AdminTableCell className="w-10">
                   <AdminCheckbox
-                    aria-label="Select all settings"
-                    checked={allSelected}
-                    indeterminate={someSelected}
-                    onChange={(e) => onToggleSelectAll(e.target.checked)}
+                    aria-label={`Select policy ${pol.title}`}
+                    checked={selectedIds.includes(pol.id)}
+                    onChange={() => onToggleSelectOne(pol.id)}
                   />
-                </AdminTableHead>
-                <AdminTableHead>Setting &amp; Key</AdminTableHead>
-                <AdminTableHead>Category</AdminTableHead>
-                <AdminTableHead>Configured Value</AdminTableHead>
-                <AdminTableHead>Status</AdminTableHead>
-                <AdminTableHead className="text-right">Actions</AdminTableHead>
-              </AdminTableRow>
-            </AdminTableHeader>
-            <AdminTableBody>
-              {policies.map((item) => (
-                <AdminTableRow
-                  key={item.id}
-                  isSelected={selectedIds.includes(item.id)}
-                >
-                  <AdminTableCell className="w-10">
-                    <AdminCheckbox
-                      aria-label={`Select setting ${item.title}`}
-                      checked={selectedIds.includes(item.id)}
-                      onChange={() => onToggleSelectOne(item.id)}
-                    />
-                  </AdminTableCell>
+                </AdminTableCell>
 
-                  <AdminTableCell className="whitespace-nowrap">
-                    <div className="font-display text-xs font-extrabold text-brand-950">
-                      {item.title}
-                    </div>
-                    <div className="font-mono text-[10px] font-semibold text-brand-600">
-                      {item.keyCode} · {item.updatedAt}
-                    </div>
-                  </AdminTableCell>
-
-                  <AdminTableCell className="whitespace-nowrap">
-                    <PillBadge
-                      tone="porcelain"
-                      className="px-2.5 py-0.5 text-[10px] uppercase"
-                    >
-                      {item.category}
-                    </PillBadge>
-                  </AdminTableCell>
-
-                  <AdminTableCell className="whitespace-nowrap">
-                    <span className="font-display text-xs sm:text-sm font-extrabold text-brand-950">
-                      {item.value}
+                <AdminTableCell className="whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => onView(pol)}
+                    className="text-left group cursor-pointer focus:outline-none"
+                  >
+                    <span className="font-display text-xs sm:text-sm font-extrabold text-brand-950 group-hover:text-brand-600 transition-colors">
+                      {pol.title}
                     </span>
-                  </AdminTableCell>
+                  </button>
+                </AdminTableCell>
 
-                  <AdminTableCell>
-                    <AdminStatusPill status={item.status} />
-                  </AdminTableCell>
+                <AdminTableCell className="font-display text-xs sm:text-sm font-extrabold text-brand-700 whitespace-nowrap">
+                  {pol.value}
+                </AdminTableCell>
 
-                  <AdminTableCell className="text-right whitespace-nowrap">
-                    <AdminActionMenu
-                      label={`Setting ${item.keyCode}`}
-                      ariaLabel={`Actions for setting ${item.title}`}
-                      items={[
-                        {
-                          id: "edit",
-                          label: "Edit Setting in Form",
-                          description: "Load rule into inline form",
-                          icon: <Pencil className="h-3.5 w-3.5" />,
-                          variant: "primary",
-                          onClick: () => onLoadIntoForm(item),
-                        },
-                        {
-                          id: "toggle",
-                          label:
-                            item.status === "active"
-                              ? "Pause Policy Rule"
-                              : "Activate Policy Rule",
-                          description: "Toggle live rule enforcement",
-                          icon:
-                            item.status === "active" ? (
-                              <Clock className="h-3.5 w-3.5" />
-                            ) : (
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                            ),
-                          onClick: () => onToggleStatus(item.id),
-                        },
-                        {
-                          id: "reset",
-                          label: "Reset to Default",
-                          description: `Restore (${item.defaultValue})`,
-                          icon: <RotateCcw className="h-3.5 w-3.5" />,
-                          onClick: () => onResetToDefault(item.id),
-                        },
-                        {
-                          id: "delete",
-                          label: "Delete Policy Rule",
-                          description: "Remove setting from ledger",
-                          icon: <Trash2 className="h-3.5 w-3.5" />,
-                          variant: "danger",
-                          dividerBefore: true,
-                          onClick: () => onDelete(item.id),
-                        },
-                      ]}
-                    />
-                  </AdminTableCell>
-                </AdminTableRow>
-              ))}
-            </AdminTableBody>
-          </AdminTable>
-        )}
-      </AdminDataTable>
-    </div>
+                <AdminTableCell>
+                  <AdminStatusPill status={pol.status} />
+                </AdminTableCell>
+
+                <AdminTableCell className="text-right whitespace-nowrap">
+                  <AdminActionMenu
+                    label={pol.keyCode}
+                    ariaLabel={`Actions for policy ${pol.title}`}
+                    items={[
+                      {
+                        id: "view",
+                        label: "View Details",
+                        icon: <Eye className="h-3.5 w-3.5" />,
+                        variant: "primary",
+                        onClick: () => onView(pol),
+                      },
+                      {
+                        id: "edit",
+                        label: "Edit Policy",
+                        icon: <Pencil className="h-3.5 w-3.5" />,
+                        onClick: () => onEdit(pol),
+                      },
+                      {
+                        id: "toggle",
+                        label:
+                          pol.status === "active"
+                            ? "Pause Policy"
+                            : "Activate Policy",
+                        icon:
+                          pol.status === "active" ? (
+                            <PauseCircle className="h-3.5 w-3.5" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          ),
+                        onClick: () => onToggleStatus(pol.id),
+                      },
+                      {
+                        id: "reset",
+                        label: "Reset to Default",
+                        icon: <RotateCcw className="h-3.5 w-3.5" />,
+                        onClick: () => onResetToDefault(pol.id),
+                      },
+                      {
+                        id: "delete",
+                        label: "Delete Policy",
+                        icon: <Trash2 className="h-3.5 w-3.5" />,
+                        variant: "danger",
+                        dividerBefore: true,
+                        onClick: () => onDelete(pol),
+                      },
+                    ]}
+                  />
+                </AdminTableCell>
+              </AdminTableRow>
+            ))}
+          </AdminTableBody>
+        </AdminTable>
+      )}
+    </AdminDataTable>
   );
 }
-

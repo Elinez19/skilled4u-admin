@@ -6,9 +6,6 @@ export {
   resolveCategoryArtwork,
   OverviewWorkspace as OverviewDashboard,
   OverviewKpiSummary,
-  OverviewRecentBookingsTable,
-  OverviewPendingKycQueue,
-  OverviewCategoriesPreview,
 } from "@/components/admin/overview";
 export type {
   OverviewDashboardProps,
