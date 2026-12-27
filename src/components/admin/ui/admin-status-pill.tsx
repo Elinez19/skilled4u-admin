@@ -61,7 +61,7 @@ export function resolveStatusVariant(status: string): AdminStatusVariant {
 
 const variantClasses: Record<AdminStatusVariant, string> = {
   success:
-    "bg-surface-porcelain text-brand-950 border-2 border-accent-success shadow-gloss-card",
+    "bg-surface-porcelain text-brand-950 border-2 border-brand-500 shadow-gloss-card",
   active: "cta-surface-primary text-ink-on-blue",
   warning:
     "bg-surface-porcelain text-brand-950 border-2 border-accent-gold shadow-gloss-card",
@@ -92,7 +92,7 @@ export function AdminStatusPill({
     >
       {resolved === "success" && (
         <CheckCircle2
-          className="h-3 w-3 shrink-0 text-accent-success"
+          className="h-3 w-3 shrink-0 text-brand-600"
           aria-hidden="true"
         />
       )}

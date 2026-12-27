@@ -236,7 +236,7 @@ export function AdminsTable({
                             ? "Reactivate Admin"
                             : "Suspend Access",
                           icon: isSuspended ? (
-                            <ShieldCheck className="h-3.5 w-3.5 text-accent-success" />
+                            <ShieldCheck className="h-3.5 w-3.5 text-brand-600" />
                           ) : (
                             <ShieldAlert className="h-3.5 w-3.5 text-accent-warm" />
                           ),

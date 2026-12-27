@@ -32,7 +32,10 @@ export function PillBadge({
     >
       {icon === "dot" && (
         <span
-          className="h-2.5 w-2.5 rounded-pill bg-accent-success animate-pulse"
+          className={cn(
+            "h-2.5 w-2.5 rounded-pill animate-pulse",
+            tone === "blue" ? "bg-accent-sky" : "bg-brand-500"
+          )}
           aria-hidden="true"
         />
       )}

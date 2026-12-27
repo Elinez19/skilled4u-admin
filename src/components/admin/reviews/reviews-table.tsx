@@ -83,7 +83,7 @@ export function ReviewsTable({
       bulkActions={
         <>
           <CtaButton variant="secondary" size="xs" onClick={onVerifySelected}>
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
             <span>Verify Selected</span>
           </CtaButton>
           <CtaButton

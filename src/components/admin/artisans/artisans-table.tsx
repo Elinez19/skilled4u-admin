@@ -89,7 +89,7 @@ export function ArtisansTable({
       bulkActions={
         <>
           <CtaButton variant="secondary" size="xs" onClick={onBatchVerify}>
-            <ShieldCheck className="h-3.5 w-3.5 text-accent-success" />
+            <ShieldCheck className="h-3.5 w-3.5 text-brand-600" />
             <span>Approve KYC Selected</span>
           </CtaButton>
           <CtaButton
@@ -189,7 +189,7 @@ export function ArtisansTable({
                       <span>{art.name}</span>
                       {art.kycStatus === "verified" && (
                         <ShieldCheck
-                          className="h-3.5 w-3.5 text-accent-success shrink-0"
+                          className="h-3.5 w-3.5 text-brand-600 shrink-0"
                           aria-label="Verified Artisan"
                         />
                       )}

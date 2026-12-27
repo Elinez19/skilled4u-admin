@@ -88,7 +88,7 @@ export function BookingDispatchTable({
       bulkActions={
         <>
           <CtaButton variant="secondary" size="xs" onClick={onBatchComplete}>
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
             <span>Mark Completed</span>
           </CtaButton>
           <CtaButton

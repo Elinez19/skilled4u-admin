@@ -43,7 +43,7 @@ export function ArtisansKpiSummary({
           badgeTone="porcelain"
           badgeIcon="dot"
           ringTone="ink"
-          icon={<UserCheck className="h-4 w-4 text-accent-success" />}
+          icon={<UserCheck className="h-4 w-4 text-brand-600" />}
         />
       </StaggerItem>
 

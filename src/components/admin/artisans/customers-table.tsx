@@ -208,7 +208,7 @@ export function CustomersTable({
                             ? "Reactivate Account"
                             : "Suspend Account",
                           icon: isSuspended ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
                           ) : (
                             <ShieldAlert className="h-3.5 w-3.5 text-accent-warm" />
                           ),

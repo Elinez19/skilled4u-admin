@@ -408,7 +408,7 @@ export function PaymentsEscrowWorkspace({
               <span className="font-semibold text-ink-secondary">
                 Artisan Payout (90%)
               </span>
-              <span className="font-display text-sm font-extrabold text-accent-success">
+              <span className="font-display text-sm font-extrabold text-brand-600">
                 {formatCurrency(
                   confirmRelease.artisanPayout,
                   confirmRelease.currency

@@ -36,7 +36,7 @@ export function ReviewsKpiSummary({
           badgeTone="sky"
           badgeIcon="shield"
           ringTone="ink"
-          icon={<ShieldCheck className="h-4 w-4 text-accent-success" />}
+          icon={<ShieldCheck className="h-4 w-4 text-brand-600" />}
         />
       </StaggerItem>
 

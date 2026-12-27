@@ -84,7 +84,7 @@ export function SupportTicketsTable({
       bulkActions={
         <>
           <CtaButton variant="secondary" size="xs" onClick={onResolveSelected}>
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
             <span>Resolve Selected</span>
           </CtaButton>
           <CtaButton

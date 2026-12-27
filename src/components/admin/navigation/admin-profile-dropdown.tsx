@@ -90,8 +90,8 @@ export function AdminProfileDropdown({
             className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center"
             aria-hidden="true"
           >
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-success opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full border border-surface-porcelain bg-accent-success" />
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-brand-500 opacity-75" />
+            <span className="relative inline-flex h-2 w-2 rounded-full border border-surface-porcelain bg-brand-500" />
           </span>
         </div>
 
@@ -163,7 +163,7 @@ export function AdminProfileDropdown({
                     )}
                   </div>
                   <span
-                    className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-surface-porcelain bg-accent-success"
+                    className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-surface-porcelain bg-brand-500"
                     aria-hidden="true"
                   />
                 </div>
@@ -195,8 +195,8 @@ export function AdminProfileDropdown({
                 >
                   Admin Portal
                 </PillBadge>
-                <span className="inline-flex items-center gap-1 rounded-pill bg-surface-porcelain px-2 py-0.5 font-display text-[9px] font-extrabold text-accent-success border border-brand-100">
-                  <span className="h-1.5 w-1.5 rounded-full bg-accent-success animate-pulse" />
+                <span className="inline-flex items-center gap-1 rounded-pill bg-surface-porcelain px-2 py-0.5 font-display text-[9px] font-extrabold text-brand-600 border border-brand-100">
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse" />
                   Active Session
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-pill bg-surface-porcelain px-2 py-0.5 font-display text-[9px] font-extrabold text-brand-700 border border-brand-100">
@@ -245,7 +245,7 @@ export function AdminProfileDropdown({
                   Auto-lock after 30m idle inactivity
                 </span>
               </div>
-              <span className="font-mono text-[9px] font-bold text-accent-success uppercase">
+              <span className="font-mono text-[9px] font-bold text-brand-600 uppercase">
                 Guarded
               </span>
             </div>

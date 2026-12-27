@@ -63,7 +63,7 @@ export function AdminResetPasswordStep({
     <form onSubmit={onSubmit} autoComplete="off" className="space-y-3.5">
       {hasToken ? (
         <div className="flex items-center gap-2 rounded-xl border border-brand-200/80 bg-brand-50/60 p-3 text-xs font-semibold text-brand-950">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-accent-emerald" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-600" />
           <span>Reset security token recognized from email link.</span>
         </div>
       ) : (

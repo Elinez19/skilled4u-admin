@@ -469,7 +469,7 @@ export function AdminInlineForm({
 
               {savedMessage && (
                 <span className="inline-flex items-center gap-1 rounded-pill bg-surface-porcelain px-2.5 py-0.5 font-display text-[11px] font-extrabold text-brand-950 shadow-gloss-card">
-                  <CheckCircle2 className="h-3 w-3 text-accent-success" />
+                  <CheckCircle2 className="h-3 w-3 text-brand-600" />
                   <span>{savedMessage}</span>
                 </span>
               )}

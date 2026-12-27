@@ -87,7 +87,7 @@ export function PaymentsEscrowTable({
       bulkActions={
         <>
           <CtaButton variant="secondary" size="xs" onClick={onBatchRelease}>
-            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-brand-600" />
             <span>Release Selected</span>
           </CtaButton>
           <CtaButton

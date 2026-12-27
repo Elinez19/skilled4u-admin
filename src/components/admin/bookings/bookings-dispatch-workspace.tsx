@@ -264,7 +264,7 @@ export function BookingsDispatchWorkspace({
             description="Finished services ready for escrow payout."
             count={completedCount}
             countLabel="completed"
-            icon={<CheckCircle2 className="h-4 w-4 text-accent-success" />}
+            icon={<CheckCircle2 className="h-4 w-4 text-brand-600" />}
             ringTone="porcelain"
             isActive={tableOpen && statusFilter === "completed"}
             viewLabel="View Completed"

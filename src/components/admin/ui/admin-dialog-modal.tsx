@@ -75,7 +75,7 @@ export function AdminDialogModal({
       case "warning":
         return <AlertTriangle className="h-5 w-5 text-accent-warm" />;
       case "success":
-        return <CheckCircle2 className="h-5 w-5 text-accent-success" />;
+        return <CheckCircle2 className="h-5 w-5 text-brand-600" />;
       default:
         return <Sparkles className="h-5 w-5 text-brand-600" />;
     }
@@ -132,7 +132,7 @@ export function AdminDialogModal({
                       variant === "warning" &&
                         "border-accent-warm/30 bg-amber-50/80",
                       variant === "success" &&
-                        "border-accent-success/30 bg-emerald-50/80",
+                        "border-brand-500/30 bg-brand-50/80",
                       variant === "primary" &&
                         "border-brand-200 bg-brand-50/80"
                     )}
@@ -210,7 +210,7 @@ export function AdminDialogModal({
                     variant === "warning" &&
                       "bg-accent-warm text-brand-950 hover:bg-accent-warm/90 border-accent-warm/60 shadow-gloss-card",
                     variant === "success" &&
-                      "bg-accent-success text-white hover:bg-accent-success/90 border-transparent shadow-gloss-card"
+                      "bg-brand-600 text-white hover:bg-brand-700 border-transparent shadow-gloss-card"
                   )}
                 >
                   {confirmLoading && (

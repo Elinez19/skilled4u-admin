@@ -87,7 +87,7 @@ export function CategoriesTable({
             size="xs"
             onClick={() => onBatchSetActive(true)}
           >
-            <Eye className="h-3.5 w-3.5 text-accent-success" />
+            <Eye className="h-3.5 w-3.5 text-brand-600" />
             <span>Publish Selected</span>
           </CtaButton>
           <CtaButton

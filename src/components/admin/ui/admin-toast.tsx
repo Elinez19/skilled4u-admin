@@ -136,7 +136,7 @@ export function AdminToastProvider({
                 className={cn(
                   "pointer-events-auto flex items-start gap-3 rounded-2xl border-2 p-3.5 shadow-gloss-elevated backdrop-blur-md transition-all",
                   isSuccess &&
-                    "border-accent-success/40 bg-white/95 text-brand-950 shadow-brand-900/10",
+                    "border-brand-500/40 bg-white/95 text-brand-950 shadow-brand-900/10",
                   isError &&
                     "border-accent-error/40 bg-white/95 text-brand-950 shadow-accent-error/10",
                   isWarning &&
@@ -149,7 +149,7 @@ export function AdminToastProvider({
               >
                 <div className="shrink-0 mt-0.5">
                   {isSuccess && (
-                    <div className="grid h-6 w-6 place-items-center rounded-pill bg-emerald-50 text-accent-success">
+                    <div className="grid h-6 w-6 place-items-center rounded-pill bg-brand-50 text-brand-600">
                       <CheckCircle2 className="h-4 w-4" />
                     </div>
                   )}
