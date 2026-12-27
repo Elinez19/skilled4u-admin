@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import {
   assertCanManageTarget,
@@ -82,7 +82,12 @@ export async function POST(
           password: hashedPassword,
           updatedAt: new Date(),
         })
-        .where(eq(account.userId, targetUser.id));
+        .where(
+          and(
+            eq(account.userId, targetUser.id),
+            eq(account.providerId, "credential")
+          )
+        );
     }
 
     // Set mustChangePassword = true

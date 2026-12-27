@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { Metadata } from "next";
 import { FaqsCatalogSection } from "@/components/landing/composites/faqs-page-sections";
 import {
   LandingFooter,
@@ -9,6 +10,12 @@ import {
   AudienceGridSection,
   WhatsNewSection,
 } from "@/components/landing/composites/whats-new-grid";
+
+export const metadata: Metadata = {
+  title: "Frequently Asked Questions",
+  description:
+    "Answers to common questions about booking NIN-verified artisans, escrow protection, and joining Skilled4U.",
+};
 
 export default function FaqsLandingPage() {
   return (

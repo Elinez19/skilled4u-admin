@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { BrandLogo, GiantWordmark } from "@/components/brand/logo";
 import { OffsetRing } from "@/components/brand/offset-ring";
 import { ToolPattern } from "@/components/brand/tool-pattern";
@@ -51,12 +52,12 @@ function FooterLinkColumn({ title, links }: FooterLinkColumnProps) {
       <ul className="space-y-3 font-display text-base font-bold text-ink-on-blue">
         {links.map((item) => (
           <li key={item.label}>
-            <a
+            <Link
               href={item.href}
               className="transition-colors hover:text-accent-sky"
             >
               {item.label}
-            </a>
+            </Link>
           </li>
         ))}
       </ul>
@@ -84,8 +85,22 @@ function FooterHelpDeskColumn({
             {helpDesk.email}
           </a>
         </li>
-        <li>{helpDesk.phone1}</li>
-        <li>{helpDesk.phone2}</li>
+        <li>
+          <a
+            href={`tel:${helpDesk.phone1}`}
+            className="transition-colors hover:text-accent-sky"
+          >
+            {helpDesk.phone1}
+          </a>
+        </li>
+        <li>
+          <a
+            href={`tel:${helpDesk.phone2}`}
+            className="transition-colors hover:text-accent-sky"
+          >
+            {helpDesk.phone2}
+          </a>
+        </li>
       </ul>
     </div>
   );

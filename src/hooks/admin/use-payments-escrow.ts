@@ -68,25 +68,18 @@ export function usePaymentsEscrow(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ paymentId }),
         });
-        if (res.ok) {
-          const { data } = await res.json();
-          setItems((prev) => prev.map((p) => (p.id === paymentId ? data : p)));
-          router.refresh();
-        } else {
-          setItems((prev) =>
-            prev.map((p) =>
-              p.id === paymentId
-                ? {
-                    ...p,
-                    escrowStatus: "released",
-                    status: "settled",
-                    releasedAt: new Date(),
-                  }
-                : p
-            )
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notifySaved(
+            `Error: ${json?.error || "Failed to release escrow payout"}`
           );
+          return;
         }
+        setItems((prev) => prev.map((p) => (p.id === paymentId ? json.data : p)));
+        router.refresh();
         notifySaved("Artisan 90% payout released from escrow");
+      } catch {
+        notifySaved("Error: Network error while releasing escrow payout");
       } finally {
         setReleasingId(null);
       }
@@ -133,8 +126,8 @@ export function usePaymentsEscrow(
       setSaving(true);
       try {
         const gross = Number(formData.amount) || 0;
-        const artisanPayout = Math.round(gross * 0.9);
         const platformFee = Math.round(gross * 0.1);
+        const artisanPayout = gross - platformFee;
 
         if (formData.editingId) {
           setItems((prev) =>
@@ -178,49 +171,25 @@ export function usePaymentsEscrow(
               amount: gross,
               currency: "NGN",
               paymentMethod: formData.paymentMethod,
+              simulateEscrowed: formData.escrowStatus === "held",
             }),
           });
-          if (res.ok) {
-            const { data } = await res.json();
-            const finalRecord =
-              formData.escrowStatus !== "held"
-                ? { ...data, escrowStatus: formData.escrowStatus }
-                : data;
-            setItems((prev) => [finalRecord, ...prev]);
-            router.refresh();
-          } else {
-            const fallbackPay: PaymentRow = {
-              id: `pay_${Date.now()}`,
-              reference: `BCHS-S4U-${Date.now().toString().slice(-6)}`,
-              bachsTransactionId: `bchs_${Date.now().toString().slice(-6)}`,
-              bookingId: null,
-              clientName: formData.clientName,
-              clientEmail: formData.clientEmail,
-              artisanId: "emeka-okafor",
-              artisanName: formData.artisanName,
-              amount: gross,
-              platformFee,
-              artisanPayout,
-              currency: "NGN",
-              paymentMethod: formData.paymentMethod,
-              status:
-                formData.escrowStatus === "released" ? "settled" : "escrowed",
-              escrowStatus: formData.escrowStatus,
-              checkoutUrl: null,
-              metadata: {},
-              paidAt: new Date(),
-              releasedAt:
-                formData.escrowStatus === "released" ? new Date() : null,
-              createdAt: new Date(),
-            };
-            setItems((prev) => [fallbackPay, ...prev]);
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            notifySaved(
+              `Error: ${json?.error || "Failed to initialize payment"}`
+            );
+            return false;
           }
+          setItems((prev) => [json.data, ...prev]);
+          router.refresh();
           notifySaved(
             `Recorded escrow transaction for ${formData.clientName}`
           );
           return true;
         }
       } catch {
+        notifySaved("Error: Network error while initializing payment");
         return false;
       } finally {
         setSaving(false);
@@ -230,22 +199,39 @@ export function usePaymentsEscrow(
   );
 
   const batchRelease = useCallback(
-    (selectedIds: string[]) => {
-      setItems((prev) =>
-        prev.map((p) =>
-          selectedIds.includes(p.id)
-            ? {
-                ...p,
-                escrowStatus: "released",
-                status: "settled",
-                releasedAt: new Date(),
-              }
-            : p
-        )
+    async (selectedIds: string[]) => {
+      if (selectedIds.length === 0) return;
+      let succeeded = 0;
+      const updatedMap = new Map<string, PaymentRow>();
+
+      for (const paymentId of selectedIds) {
+        try {
+          const res = await fetch("/api/v1/payments/release", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ paymentId }),
+          });
+          if (res.ok) {
+            const { data } = await res.json();
+            updatedMap.set(paymentId, data);
+            succeeded++;
+          }
+        } catch {
+          // Continue releasing remaining items
+        }
+      }
+
+      if (updatedMap.size > 0) {
+        setItems((prev) => prev.map((p) => updatedMap.get(p.id) ?? p));
+        router.refresh();
+      }
+      notifySaved(
+        succeeded === selectedIds.length
+          ? `Released ${succeeded} escrow payout(s)`
+          : `Released ${succeeded}/${selectedIds.length} escrow payout(s)`
       );
-      notifySaved(`Released ${selectedIds.length} escrow payout(s)`);
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   const batchDelete = useCallback(

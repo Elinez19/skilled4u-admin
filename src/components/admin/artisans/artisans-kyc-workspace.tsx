@@ -35,15 +35,11 @@ export function ArtisansKycWorkspace({
 }) {
   const {
     artisans,
-    setArtisans,
     customers,
-    setCustomers,
     admins,
-    setAdmins,
     busyId,
     saving,
     savedBanner,
-    notifySaved,
     updateArtisanKyc,
     toggleArtisanOnline,
     deleteArtisan,

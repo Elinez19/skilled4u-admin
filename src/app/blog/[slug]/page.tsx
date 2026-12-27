@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import {
   BlogDetailArticleSection,
   BlogDetailHeroSection,
@@ -18,10 +19,9 @@ import {
 } from "@/content/landing";
 
 export function generateStaticParams() {
-  return landingContent.blogPage.items.flatMap((item) => [
-    { slug: item.slug },
-    { slug: item.id },
-  ]);
+  return landingContent.blogPage.items.map((item) => ({
+    slug: item.slug,
+  }));
 }
 
 export async function generateMetadata({
@@ -31,10 +31,18 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const article = getBlogArticleBySlug(slug);
+  if (!article) {
+    notFound();
+  }
 
   return {
-    title: `${article.title} | Skilled4U Blog`,
+    title: article.title,
     description: article.description,
+    openGraph: {
+      title: `${article.title} | Skilled4U Blog`,
+      description: article.description,
+      type: "article",
+    },
   };
 }
 
@@ -45,6 +53,9 @@ async function BlogDetailArticleContent({
 }) {
   const { slug } = await params;
   const article = getBlogArticleBySlug(slug);
+  if (!article) {
+    notFound();
+  }
   const relatedArticles = getRelatedBlogArticles(article.id, 2);
 
   return (

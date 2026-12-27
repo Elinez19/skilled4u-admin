@@ -1,5 +1,3 @@
-import type { CategoryRow } from "@/db/schema";
-
 export type CatalogTab = "all" | "categories" | "services";
 export type FormEntityMode = "category" | "service";
 export type DispatchSla = "Express 30m" | "Same-Day" | "Scheduled";

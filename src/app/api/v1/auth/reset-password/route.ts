@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
           },
           headers: req.headers,
         });
-      } catch (tokenErr) {
+      } catch {
         return NextResponse.json(
           {
             error:
@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
         if (userRow) {
           targetUserId = userRow.id;
         }
-      } catch (otpErr) {
+      } catch {
         return NextResponse.json(
           {
             error:

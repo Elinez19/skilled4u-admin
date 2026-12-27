@@ -11,7 +11,10 @@ const ALLOWED_ORIGINS = new Set([
   "https://backend.skilled4u.com",
   "https://skilled4u.com",
   "https://www.skilled4u.com",
+  "https://skilled4u.ng",
+  "https://www.skilled4u.ng",
   ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
+  ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
 ]);
 
 function isTrustedOrigin(origin: string): boolean {
@@ -68,8 +71,13 @@ export function proxy(request: NextRequest) {
     request.cookies.get("__Secure-better-auth.session_token")?.value;
 
   const isLoginRoute = pathname === "/login" || pathname === "/admin/login";
+  const isPublicAdminAuthRoute =
+    isLoginRoute ||
+    pathname === "/admin/forgot-password" ||
+    pathname === "/admin/reset-password";
   const isProtectedAdminRoute =
-    (pathname === "/admin" || pathname.startsWith("/admin/")) && !isLoginRoute;
+    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+    !isPublicAdminAuthRoute;
 
   if (isProtectedAdminRoute && !sessionCookie) {
     const loginUrl = new URL("/login", request.url);

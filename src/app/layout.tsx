@@ -20,10 +20,30 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://skilled4u.ng";
+
 export const metadata: Metadata = {
-  title: "skilled4U — Book Verified Skilled Artisans in Minutes",
+  metadataBase: new URL(APP_URL),
+  title: {
+    default: "Skilled4U — Book Verified Skilled Artisans in Minutes",
+    template: "%s | Skilled4U",
+  },
   description:
-    "Connect with top-rated plumbers, electricians, carpenters, AC technicians, and cleaners across Abuja and Nigeria in minutes.",
+    "Connect with top-rated NIN-verified plumbers, electricians, carpenters, AC technicians, and cleaners across Abuja and Nigeria with 100% escrow protection.",
+  openGraph: {
+    type: "website",
+    locale: "en_NG",
+    siteName: "Skilled4U",
+    title: "Skilled4U — Book Verified Skilled Artisans in Minutes",
+    description:
+      "Book NIN-verified skilled artisans across Abuja and Nigeria with escrow payment protection.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Skilled4U — Book Verified Skilled Artisans in Minutes",
+    description:
+      "Book NIN-verified skilled artisans across Abuja and Nigeria with escrow payment protection.",
+  },
 };
 
 export default function RootLayout({
@@ -37,10 +57,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${bricolageDisplay.variable} ${geistSans.variable} ${geistMono.variable} h-full antialiased scroll-smooth`}
     >
-      <body
-        suppressHydrationWarning
-        className="min-h-full flex flex-col bg-surface-pearl text-ink-primary"
-      >
+      <body className="min-h-full flex flex-col bg-surface-pearl text-ink-primary">
         <ScrollProgressBar />
         {children}
         <ScrollToTopButton />

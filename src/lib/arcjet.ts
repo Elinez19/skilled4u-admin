@@ -14,13 +14,6 @@ const hasLiveArcjetKey =
   rawArcjetKey.length > 16;
 
 const arcjetMode: ArcjetMode = hasLiveArcjetKey ? "LIVE" : "DRY_RUN";
-
-/**
- * Base Arcjet Next.js client configured with WAF Shield and Bot Detection.
- * When ARCJET_KEY is configured in .env, decisions run via Arcjet Cloud in LIVE mode.
- * When running locally without an ARCJET_KEY, a deterministic local sliding-window
- * and email-validation fallback enforces the exact same security policies.
- */
 export const ajBase = hasLiveArcjetKey
   ? arcjet({
       key: rawArcjetKey,

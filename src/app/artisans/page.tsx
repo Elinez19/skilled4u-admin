@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { Metadata } from "next";
 import { AbujaCoverageMap } from "@/components/landing/composites/abuja-coverage-map";
 import {
   ArtisanHeroSection,
@@ -15,6 +16,12 @@ import {
   WhatsNewSection,
 } from "@/components/landing/composites/whats-new-grid";
 import { landingContent } from "@/content/landing";
+
+export const metadata: Metadata = {
+  title: "For Artisans — Join Skilled4U Pro",
+  description:
+    "Grow your trade business in Abuja and Nigeria with verified bookings, 90% escrow payouts, and zero lead fees.",
+};
 
 export default function ArtisansLandingPage() {
   const { coverage, faqs } = landingContent.artisanPage;

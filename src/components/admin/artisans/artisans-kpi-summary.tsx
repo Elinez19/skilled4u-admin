@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CheckCircle2, ShieldCheck, UserCheck, Users } from "lucide-react";
+import { ShieldCheck, UserCheck, Users } from "lucide-react";
 import { AdminKpiCard } from "@/components/admin/ui/admin-kpi-card";
 import { Stagger, StaggerItem } from "@/components/motion/reveal";
 

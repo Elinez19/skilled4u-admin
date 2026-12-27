@@ -52,45 +52,8 @@ export async function POST(req: NextRequest) {
     const blocked = await protectAuthLogin(req, email);
     if (blocked) return blocked;
 
-    // 2. Pre-check account standing and 1-Email-1-Role portal isolation if user exists
-    const [existingUser] = await db
-      .select()
-      .from(userTable)
-      .where(eq(userTable.email, email))
-      .limit(1);
-
-    if (
-      existingUser &&
-      (existingUser.banned || existingUser.accountStatus === "suspended")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "This account has been suspended. Please contact Skilled4U Trust & Safety.",
-          code: "ACCOUNT_SUSPENDED",
-        },
-        { status: 403 }
-      );
-    }
-
-    if (existingUser) {
-      const portalMatch = verifyPortalRoleMatch({
-        userRole: normalizeUserRole(existingUser.role),
-        portal,
-        expectedRole,
-      });
-      if (!portalMatch.ok) {
-        return NextResponse.json(
-          {
-            error: portalMatch.error,
-            code: portalMatch.code,
-          },
-          { status: portalMatch.status }
-        );
-      }
-    }
-
-    // 3. Authenticate via Better Auth (asResponse: true to capture signed Set-Cookie headers)
+    // 2. Authenticate via Better Auth BEFORE checking account standing or role
+    // (prevents pre-authentication account, role, and suspension enumeration)
     const baResponse = await auth.api.signInEmail({
       body: {
         email,
@@ -101,12 +64,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (!baResponse.ok) {
-      const errBody = await baResponse.json().catch(() => ({}));
       return NextResponse.json(
         {
-          error:
-            (errBody as { message?: string })?.message ||
-            "Invalid credentials. Please verify your email and password.",
+          error: "Invalid credentials. Please verify your email and password.",
           code: "INVALID_CREDENTIALS",
         },
         { status: 401 }
@@ -118,7 +78,7 @@ export async function POST(req: NextRequest) {
       user?: { id: string; email: string };
     };
 
-    const userId = signInData?.user?.id || existingUser?.id;
+    const userId = signInData?.user?.id;
     const rawToken = signInData?.token || "";
 
     if (!userId || !rawToken) {
@@ -139,8 +99,11 @@ export async function POST(req: NextRequest) {
 
     if (!dbUser) {
       return NextResponse.json(
-        { error: "User record not found", code: "USER_NOT_FOUND" },
-        { status: 404 }
+        {
+          error: "Invalid credentials. Please verify your email and password.",
+          code: "INVALID_CREDENTIALS",
+        },
+        { status: 401 }
       );
     }
 
@@ -148,6 +111,19 @@ export async function POST(req: NextRequest) {
     const baseToken = rawToken.includes(".")
       ? rawToken.split(".")[0]
       : rawToken;
+
+    // Enforce account standing post-authentication and revoke preliminary session if suspended
+    if (dbUser.banned || dbUser.accountStatus === "suspended") {
+      await db.delete(sessionTable).where(eq(sessionTable.token, baseToken));
+      return NextResponse.json(
+        {
+          error:
+            "This account has been suspended. Please contact Skilled4U Trust & Safety.",
+          code: "ACCOUNT_SUSPENDED",
+        },
+        { status: 403 }
+      );
+    }
 
     // Enforce strict portal & role matching post-authentication
     const postAuthMatch = verifyPortalRoleMatch({
@@ -272,6 +248,10 @@ export async function POST(req: NextRequest) {
         ? baResponse.headers.getSetCookie()
         : [];
 
+    const isHttps =
+      req.nextUrl.protocol === "https:" ||
+      req.headers.get("x-forwarded-proto") === "https";
+
     if (setCookieHeaders.length > 0) {
       for (const cookieStr of setCookieHeaders) {
         const updatedCookie = cookieStr.replace(
@@ -284,6 +264,7 @@ export async function POST(req: NextRequest) {
       response.cookies.set("better-auth.session_token", rawToken, {
         httpOnly: true,
         sameSite: "lax",
+        secure: isHttps,
         path: "/",
         maxAge: sessionPolicy.maxAgeSeconds,
       });
@@ -291,9 +272,6 @@ export async function POST(req: NextRequest) {
 
     // Sliding renewal: keep this device trusted so the admin is not asked for an OTP again
     if (isTrustedAdminDevice) {
-      const isHttps =
-        req.nextUrl.protocol === "https:" ||
-        req.headers.get("x-forwarded-proto") === "https";
       response.cookies.set(
         ADMIN_TRUSTED_DEVICE_COOKIE,
         createAdminTrustedDeviceToken({
@@ -316,8 +294,7 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/v1/auth/login error:", error);
     return NextResponse.json(
       {
-        error:
-          error instanceof Error ? error.message : "Authentication failed",
+        error: "Authentication failed. Please try again later.",
       },
       { status: 500 }
     );

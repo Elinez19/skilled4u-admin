@@ -9,13 +9,6 @@ import { AdminToastProvider } from "@/components/admin/ui/admin-toast";
 import { AdminDashboardNavbar } from "./admin-dashboard-navbar";
 import { AdminIdleWarningBanner } from "./admin-idle-warning-banner";
 import { AdminSidebar } from "./admin-sidebar";
-
-/**
- * Dedicated Admin Sidebar Shell with Custom Glossy White Sidebar & Custom Dashboard Navbar
- * Provides a sticky full-height sidebar on desktop (`lg:w-64`) and a slide-over
- * sidebar drawer on mobile devices, paired with the custom dashboard navbar & workspace.
- * Enforces session verification against /api/v1/auth/me and a 30-minute idle inactivity timeout.
- */
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const {
     pathname,

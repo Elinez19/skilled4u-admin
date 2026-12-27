@@ -34,7 +34,7 @@ export function HeroSection() {
             src="/images/landing/hero-bg.jpg"
             alt=""
             fill
-            priority
+            preload
             sizes="1400px"
             className="object-cover object-center"
           />
@@ -56,22 +56,22 @@ export function HeroSection() {
             </PillBadge>
           </Reveal>
 
-          <div className="mt-7 space-y-1">
+          <h1 className="mt-7 space-y-1">
             <AnimatedText
-              as="h1"
+              as="span"
               text={hero.headlineLine1}
-              className="text-5xl sm:text-7xl lg:text-[84px] font-extrabold leading-[0.95] text-ink-on-blue drop-shadow-sm"
+              className="block text-5xl sm:text-7xl lg:text-[84px] font-extrabold leading-[0.95] text-ink-on-blue drop-shadow-sm"
             />
             <AnimatedText
-              as="h2"
+              as="span"
               text={hero.headlineLine2}
               delay={0.14}
               highlightWords={["Minutes."]}
               highlightClassName="text-accent-sky"
               underlineLastWord
-              className="text-5xl sm:text-7xl lg:text-[84px] font-extrabold leading-[0.95] text-ink-on-blue drop-shadow-sm"
+              className="block text-5xl sm:text-7xl lg:text-[84px] font-extrabold leading-[0.95] text-ink-on-blue drop-shadow-sm"
             />
-          </div>
+          </h1>
 
           <Reveal delay={0.25}>
             <p className="mx-auto mt-6 max-w-2xl text-lg sm:text-2xl font-semibold leading-relaxed text-ink-on-blue">

@@ -29,7 +29,6 @@ export function CategoriesTaxonomyWorkspace({
     deleteCategory,
     toggleServiceStatus,
     deleteService,
-    batchToggleCategoryActive,
     batchDeleteCategories,
     batchDeleteServices,
   } = useCategoriesTaxonomy(initialCategories);
@@ -50,7 +49,6 @@ export function CategoriesTaxonomyWorkspace({
     toggleSelectOneCategory,
     toggleSelectAllServices,
     toggleSelectOneService,
-    clearAllSelections,
   } = useCategoryFilters({
     categories: items,
     services,

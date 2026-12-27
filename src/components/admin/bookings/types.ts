@@ -1,5 +1,3 @@
-import type { BookingRow } from "@/db/schema";
-
 export type BookingStatus =
   | "pending"
   | "accepted"

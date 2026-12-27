@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse, connection } from "next/server";
 import { desc, eq, inArray, or } from "drizzle-orm";
 import { auth } from "@/lib/auth";
@@ -150,20 +151,58 @@ export async function POST(req: NextRequest) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)/g, "");
-    const id = `${slug || "art"}-${Date.now().toString().slice(-4)}`;
+    const id = `${slug || "art"}-${crypto.randomBytes(4).toString("hex")}`;
     const resolvedEmail = (email || `${slug}@skilled4u.ng`).trim().toLowerCase();
     const resolvedPhone = phone || "+234 803 000 0000";
     const resolvedCity = city || "Abuja";
     const resolvedKyc = kycStatus || "pending";
-    const resolvedPassword = password || "Artisan@2026";
+    const hasCustomPassword = typeof password === "string" && password.trim().length >= 8;
+    const resolvedPassword = hasCustomPassword
+      ? password.trim()
+      : `Sk4U!${crypto.randomBytes(6).toString("base64url")}`;
     const rateNum = Number(hourlyRateNumeric) || 15000;
     const formattedRate =
       typeof hourlyRate === "string" && hourlyRate.trim()
         ? hourlyRate.trim()
         : `₦${rateNum.toLocaleString()}`;
 
-    const rawNin = ninNumber || "48192038471";
-    const ninPrepared = prepareNinStorage(rawNin);
+    const cleanNin =
+      typeof ninNumber === "string" ? ninNumber.replace(/\D/g, "").trim() : "";
+    if (cleanNin && cleanNin.length !== 11) {
+      return NextResponse.json(
+        { error: "NIN must be an 11-digit number when provided" },
+        { status: 400 }
+      );
+    }
+    const ninPrepared = cleanNin ? prepareNinStorage(cleanNin) : null;
+
+    if (ninPrepared) {
+      const [duplicateNin] = await db
+        .select({ id: artisans.id })
+        .from(artisans)
+        .where(eq(artisans.ninHash, ninPrepared.ninHash))
+        .limit(1);
+      if (duplicateNin) {
+        return NextResponse.json(
+          {
+            error: "An artisan with this NIN is already registered.",
+            code: "DUPLICATE_NIN",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const cleanBankAccount =
+      typeof bankAccountNumber === "string"
+        ? bankAccountNumber.replace(/\D/g, "").trim()
+        : "";
+    if (cleanBankAccount && cleanBankAccount.length !== 10) {
+      return NextResponse.json(
+        { error: "Bank account number (NUBAN) must be 10 digits when provided" },
+        { status: 400 }
+      );
+    }
 
     // Ensure a corresponding `user` AND `account` credential record exist via Better Auth
     let linkedUserId: string | null = null;
@@ -240,12 +279,12 @@ export async function POST(req: NextRequest) {
         phone: resolvedPhone,
         trade,
         serviceKey: trade.toLowerCase().split(" ")[0] || "general",
-        profileImage: "/images/landing/hero-artisan.png",
+        profileImage: "/images/landing/audience-artisan.svg",
         hourlyRate: formattedRate,
         hourlyRateNumeric: rateNum,
         about: `Verified ${trade} specialist serving ${resolvedCity}.`,
         skills: [trade, "Diagnostics & Repair", "Safety Certified"],
-        portfolioImages: ["/images/landing/hero-artisan.png"],
+        portfolioImages: ["/images/landing/audience-artisan.svg"],
         rating: 5.0,
         reviewsCount: 1,
         completedJobs: 1,
@@ -254,15 +293,15 @@ export async function POST(req: NextRequest) {
         address: resolvedCity,
         isOnline: typeof isOnline === "boolean" ? isOnline : true,
         kycStatus: resolvedKyc,
-        ninNumber: ninPrepared.ninMasked,
-        ninEncrypted: ninPrepared.ninEncrypted,
-        ninHash: ninPrepared.ninHash,
+        ninNumber: ninPrepared ? ninPrepared.ninMasked : null,
+        ninEncrypted: ninPrepared ? ninPrepared.ninEncrypted : null,
+        ninHash: ninPrepared ? ninPrepared.ninHash : null,
         kycSelfieUrl: kycSelfieUrl || null,
         kycIdDocumentUrl: kycIdDocumentUrl || null,
-        kycIdType: kycIdType || "nin_slip",
-        bankName: bankName || "Access Bank",
-        bankAccountNumber: bankAccountNumber || "0148291042",
-        bankAccountName: String(name).trim(),
+        kycIdType: kycIdType || (ninPrepared ? "nin_slip" : null),
+        bankName: typeof bankName === "string" && bankName.trim() ? bankName.trim() : null,
+        bankAccountNumber: cleanBankAccount || null,
+        bankAccountName: cleanBankAccount ? String(name).trim() : null,
       })
       .returning();
 

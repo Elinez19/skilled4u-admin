@@ -19,6 +19,7 @@ async function ensureAuthUser({
   accountStatus,
   adminRoleTitle,
   adminPermissions,
+  adminScope,
 }: {
   name: string;
   email: string;
@@ -31,6 +32,7 @@ async function ensureAuthUser({
   accountStatus: string;
   adminRoleTitle?: string;
   adminPermissions?: string;
+  adminScope?: "super_admin" | "kyc_moderator" | "dispatch_support";
 }): Promise<string> {
   const normalizedEmail = email.trim().toLowerCase();
   const [existing] = await db
@@ -54,6 +56,7 @@ async function ensureAuthUser({
         accountStatus,
         adminRoleTitle: adminRoleTitle || null,
         adminPermissions: adminPermissions || null,
+        adminScope: adminScope || null,
         updatedAt: new Date(),
       })
       .where(eq(userTable.id, existing.id));
@@ -90,6 +93,7 @@ async function ensureAuthUser({
       accountStatus,
       adminRoleTitle: adminRoleTitle || null,
       adminPermissions: adminPermissions || null,
+      adminScope: adminScope || null,
       updatedAt: new Date(),
     })
     .where(eq(userTable.id, userId));
@@ -167,7 +171,16 @@ async function seed() {
     .onConflictDoNothing();
 
   // 2. Seed Web Administrators
-  const adminSeeds = [
+  const adminSeeds: Array<{
+    name: string;
+    email: string;
+    phone: string;
+    city: string;
+    accountStatus: string;
+    adminRoleTitle: string;
+    adminPermissions: string;
+    adminScope: "super_admin" | "kyc_moderator" | "dispatch_support";
+  }> = [
     {
       name: "Elijah Admin",
       email: "admin@skilled4u.ng",
@@ -177,6 +190,7 @@ async function seed() {
       adminRoleTitle: "Super Administrator",
       adminPermissions:
         "Full access: Users, Bookings, Financials, Disputes & Settings",
+      adminScope: "super_admin",
     },
     {
       name: "Elijah Ndenwa",
@@ -187,6 +201,7 @@ async function seed() {
       adminRoleTitle: "Super Administrator",
       adminPermissions:
         "Full access: Users, Bookings, Financials, Disputes & Settings",
+      adminScope: "super_admin",
     },
     {
       name: "Funke Oladipo",
@@ -197,6 +212,7 @@ async function seed() {
       adminRoleTitle: "KYC & Dispute Moderator",
       adminPermissions:
         "Artisan identity verification, dispute claims & review moderation",
+      adminScope: "kyc_moderator",
     },
     {
       name: "Sadiq Abdullahi",
@@ -207,6 +223,7 @@ async function seed() {
       adminRoleTitle: "Dispatch & Support Lead",
       adminPermissions:
         "Live booking dispatch, schedule updates & customer helpdesk",
+      adminScope: "dispatch_support",
     },
   ];
 
@@ -299,12 +316,13 @@ async function seed() {
     .onConflictDoNothing();
 
   const allArtisans = await db.select().from(artisans);
-  for (const art of allArtisans) {
+  for (let idx = 0; idx < allArtisans.length; idx++) {
+    const art = allArtisans[idx];
     const isVerified = art.kycStatus === "verified";
     const linkedUserId = await ensureAuthUser({
       name: art.name,
       email: art.email,
-      password: "Artisan@2026",
+      password: process.env.SEED_ARTISAN_PASSWORD || "Artisan@2026",
       phone: art.phone,
       role: "artisan",
       city: art.city,
@@ -313,11 +331,12 @@ async function seed() {
       accountStatus: isVerified ? "verified" : "pending",
     });
 
+    const uniqueSeedNin = String(48192038400 + idx).padStart(11, "0");
     const rawNin =
       decryptNin(art.ninEncrypted) ||
       (art.ninNumber && /^\d{11}$/.test(art.ninNumber)
         ? art.ninNumber
-        : "48192038471");
+        : uniqueSeedNin);
     const ninPrepared = prepareNinStorage(rawNin);
 
     await db
@@ -331,7 +350,7 @@ async function seed() {
           art.kycSelfieUrl || "https://randomuser.me/api/portraits/men/32.jpg",
         kycIdDocumentUrl:
           art.kycIdDocumentUrl ||
-          "https://skilled4u.com/images/landing/hero-artisan.png",
+          "https://skilled4u.ng/images/landing/audience-artisan.svg",
         kycIdType: art.kycIdType || "nin_slip",
         bankName: art.bankName || "Access Bank",
         bankAccountNumber: art.bankAccountNumber || "0148291042",
@@ -341,6 +360,16 @@ async function seed() {
   }
 
   console.log("Seed completed successfully! All Admins, Customers, and Artisans are stored in NeonDB.");
+}
+
+if (
+  process.env.NODE_ENV === "production" &&
+  process.env.ALLOW_PROD_SEED !== "true"
+) {
+  console.error(
+    "Refusing to run db:seed in production. Set ALLOW_PROD_SEED=true to override."
+  );
+  process.exit(1);
 }
 
 seed().catch((err) => {

@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { Metadata } from "next";
 import {
   GoodStuffCatalogSection,
   GoodStuffHeroSection,
@@ -9,6 +10,12 @@ import {
   Preloader,
 } from "@/components/landing/composites/navigation";
 import { AudienceGridSection } from "@/components/landing/composites/whats-new-grid";
+
+export const metadata: Metadata = {
+  title: "Blog & Updates",
+  description:
+    "Product announcements, home maintenance guides, and community updates from Skilled4U Nigeria.",
+};
 
 export default function BlogLandingPage() {
   return (

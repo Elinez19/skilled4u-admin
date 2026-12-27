@@ -57,16 +57,61 @@ export interface UseAdminAuthReturn {
   resetToCredentials: () => void;
 }
 
+function readBrowserSearchParam(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(key);
+}
+
+function resolveInitialAuthStep(
+  options: UseAdminAuthOptions,
+  pathname: string | null
+): AuthStep {
+  if (options.initialToken || readBrowserSearchParam("token")) {
+    return "reset_password";
+  }
+  if (options.initialStep) {
+    return options.initialStep;
+  }
+  if (pathname === "/reset-password") return "reset_password";
+  if (pathname === "/forgot-password") return "forgot_password";
+  return "credentials";
+}
+
+function resolveInitialTimeoutNotice(): string | null {
+  const reason = readBrowserSearchParam("reason");
+  if (reason === "timeout") {
+    return "Your session expired due to inactivity. Please sign in again to continue.";
+  }
+  if (reason === "unauthorized") {
+    return "Please sign in with an Administrator account to access the console.";
+  }
+  return null;
+}
+
+function resolveInitialCallbackUrl(): string {
+  const cb = readBrowserSearchParam("callbackUrl");
+  if (cb && cb.startsWith("/admin") && !cb.startsWith("//")) {
+    return cb;
+  }
+  return "/admin";
+}
+
 export function useAdminAuth(options: UseAdminAuthOptions = {}): UseAdminAuthReturn {
   const pathname = usePathname();
-  const [step, setStep] = useState<AuthStep>(options.initialStep || "credentials");
-  const [email, setEmail] = useState(options.initialEmail || "");
+  const [step, setStep] = useState<AuthStep>(() =>
+    resolveInitialAuthStep(options, pathname)
+  );
+  const [email, setEmail] = useState(
+    () => options.initialEmail || readBrowserSearchParam("email") || ""
+  );
   const [mfaEmail, setMfaEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
   const [trustDevice, setTrustDevice] = useState(true);
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string>("");
-  const [resetToken, setResetToken] = useState<string>(options.initialToken || "");
+  const [resetToken, setResetToken] = useState<string>(
+    () => options.initialToken || readBrowserSearchParam("token") || ""
+  );
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -74,8 +119,10 @@ export function useAdminAuth(options: UseAdminAuthOptions = {}): UseAdminAuthRet
   const [resendingOtp, setResendingOtp] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [timeoutNotice, setTimeoutNotice] = useState<string | null>(null);
-  const [callbackUrl, setCallbackUrl] = useState("/admin");
+  const [timeoutNotice, setTimeoutNotice] = useState<string | null>(
+    resolveInitialTimeoutNotice
+  );
+  const [callbackUrl] = useState<string>(resolveInitialCallbackUrl);
 
   const clearAuthFields = useCallback(() => {
     setEmail("");
@@ -95,59 +142,9 @@ export function useAdminAuth(options: UseAdminAuthOptions = {}): UseAdminAuthRet
   }, []);
 
   useEffect(() => {
-    // Respect explicit initial step option
-    if (options.initialStep) {
-      setStep(options.initialStep);
-    } else if (pathname === "/reset-password") {
-      setStep("reset_password");
-    } else if (pathname === "/forgot-password") {
-      setStep("forgot_password");
-    } else {
-      setStep("credentials");
-    }
-
-    if (options.initialToken) {
-      setResetToken(options.initialToken);
-      setStep("reset_password");
-    }
-    if (options.initialEmail) {
-      setEmail(options.initialEmail);
-    }
-
+    // Keep the browser URL clean on standard login page (preserve token on reset page)
     if (typeof window !== "undefined") {
-      const searchParams = new URLSearchParams(window.location.search);
-      const reason = searchParams.get("reason");
-      const cb = searchParams.get("callbackUrl");
-      const urlToken = searchParams.get("token");
-      const urlEmail = searchParams.get("email");
-
-      if (urlToken) {
-        setResetToken(urlToken);
-        setStep("reset_password");
-      }
-      if (urlEmail) {
-        setEmail(urlEmail);
-      }
-
-      if (reason === "timeout") {
-        setTimeoutNotice(
-          "Your session expired due to inactivity. Please sign in again to continue."
-        );
-      } else if (reason === "unauthorized") {
-        setTimeoutNotice(
-          "Please sign in with an Administrator account to access the console."
-        );
-      } else {
-        setTimeoutNotice(null);
-      }
-
-      if (cb && cb.startsWith("/admin") && !cb.startsWith("//")) {
-        setCallbackUrl(cb);
-      } else {
-        setCallbackUrl("/admin");
-      }
-
-      // Keep the browser URL clean on standard login page (preserve token on reset page)
+      const urlToken = new URLSearchParams(window.location.search).get("token");
       if (window.location.search && !urlToken) {
         window.history.replaceState(null, "", window.location.pathname);
       }
@@ -156,7 +153,7 @@ export function useAdminAuth(options: UseAdminAuthOptions = {}): UseAdminAuthRet
     return () => {
       clearAuthFields();
     };
-  }, [clearAuthFields, options.initialEmail, options.initialStep, options.initialToken, pathname]);
+  }, [clearAuthFields]);
 
   const handleCredentialsSubmit = useCallback(
     async (e: React.FormEvent) => {

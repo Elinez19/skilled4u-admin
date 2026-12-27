@@ -279,7 +279,7 @@ export function wrapBrandedHtml({
                     <td style="padding-top:14px;">
                       <a href="${APP_BASE_URL}" target="_blank" rel="noopener noreferrer" style="color:#0e46f5;font-weight:700;text-decoration:none;margin-right:14px;">Website</a>
                       <a href="${APP_BASE_URL}/artisans" target="_blank" rel="noopener noreferrer" style="color:#0e46f5;font-weight:700;text-decoration:none;margin-right:14px;">Explore Artisans</a>
-                      <a href="${APP_BASE_URL}/faq" target="_blank" rel="noopener noreferrer" style="color:#0e46f5;font-weight:700;text-decoration:none;margin-right:14px;">Help Center &amp; FAQs</a>
+                      <a href="${APP_BASE_URL}/faqs" target="_blank" rel="noopener noreferrer" style="color:#0e46f5;font-weight:700;text-decoration:none;margin-right:14px;">Help Center &amp; FAQs</a>
                       <a href="mailto:support@skilled4u.ng" style="color:#0e46f5;font-weight:700;text-decoration:none;">support@skilled4u.ng</a>
                     </td>
                   </tr>
@@ -644,14 +644,19 @@ export async function sendVerificationLinkEmail({
   });
 
   const text = `Welcome ${displayName}! Confirm your Skilled4U email address: ${url}`;
+  const maskedToken = "********";
+  const safeLogText = token ? text.replaceAll(token, maskedToken) : text;
+  const safeLogHtml = token ? html.replaceAll(token, maskedToken) : html;
 
   return sendAndLogEmail({
     to,
     subject: "Confirm your Skilled4U email address",
     templateType: "verification_link",
     text,
+    logText: safeLogText,
     html,
-    metadata: { url, token },
+    logHtml: safeLogHtml,
+    metadata: { tokenMasked: maskedToken },
   });
 }
 
@@ -1111,11 +1116,27 @@ export async function updateEmailDeliveryStatus(
   eventMeta?: Record<string, unknown>
 ) {
   if (!resendId) return null;
+  let mergedMetadata: Record<string, unknown> | undefined;
+  if (eventMeta) {
+    const [existing] = await db
+      .select({ metadata: emailLogs.metadata })
+      .from(emailLogs)
+      .where(eq(emailLogs.resendId, resendId))
+      .limit(1);
+    const baseMeta =
+      existing?.metadata &&
+      typeof existing.metadata === "object" &&
+      !Array.isArray(existing.metadata)
+        ? (existing.metadata as Record<string, unknown>)
+        : {};
+    mergedMetadata = { ...baseMeta, ...eventMeta };
+  }
+
   const [updated] = await db
     .update(emailLogs)
     .set({
       status: nextStatus,
-      ...(eventMeta ? { metadata: eventMeta } : {}),
+      ...(mergedMetadata ? { metadata: mergedMetadata } : {}),
     })
     .where(eq(emailLogs.resendId, resendId))
     .returning();

@@ -652,7 +652,7 @@ export const landingContent = {
           },
           {
             type: "paragraph",
-            text: "Look out for the GoldVerified Guild badge on workshop profiles inside the Skilled4U app to book Abuja's finest trade specialists.",
+            text: "Look out for the Gold Verified Guild badge on workshop profiles inside the Skilled4U app to book Abuja's finest trade specialists.",
           },
           {
             type: "paragraph",
@@ -1405,7 +1405,7 @@ export const landingContent = {
       { label: "Coverage", href: "/#coverage" },
     ],
     quickLinks: [
-      { label: "Terms of Services", href: "/faqs" },
+      { label: "Terms of Service", href: "/faqs" },
       { label: "Privacy Policy", href: "/faqs" },
     ],
     helpDesk: {
@@ -1418,23 +1418,31 @@ export const landingContent = {
   },
 } as const;
 
-export function getBlogArticleBySlug(slugOrId?: string): WhatsNewItem {
-  const { items, detail } = landingContent.blogPage;
-  const fallback =
-    items.find((item) => item.id === detail.defaultArticleId) ?? items[0];
+export function getBlogArticleBySlug(slugOrId?: string): WhatsNewItem | null {
+  const { items } = landingContent.blogPage;
 
   if (!slugOrId) {
-    return fallback;
+    return null;
   }
 
-  const normalized = decodeURIComponent(slugOrId).trim().toLowerCase();
+  let normalized: string;
+  try {
+    normalized = decodeURIComponent(slugOrId).trim().toLowerCase();
+  } catch {
+    return null;
+  }
+
+  if (!normalized) {
+    return null;
+  }
+
   const match = items.find(
     (item) =>
       item.slug.toLowerCase() === normalized ||
       item.id.toLowerCase() === normalized
   );
 
-  return match ?? fallback;
+  return match ?? null;
 }
 
 export function getRelatedBlogArticles(

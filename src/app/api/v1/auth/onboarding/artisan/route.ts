@@ -191,7 +191,7 @@ export async function POST(req: NextRequest) {
             serviceKey ||
             resolvedTrade.toLowerCase().split(" ")[0] ||
             "general",
-          profileImage: "/images/landing/hero-artisan.png",
+          profileImage: "/images/landing/audience-artisan.svg",
           hourlyRate: formattedRate,
           hourlyRateNumeric: rateNum,
           about:
@@ -204,7 +204,7 @@ export async function POST(req: NextRequest) {
           portfolioImages:
             Array.isArray(portfolioImages) && portfolioImages.length > 0
               ? portfolioImages
-              : ["/images/landing/hero-artisan.png"],
+              : ["/images/landing/audience-artisan.svg"],
           rating: 5.0,
           reviewsCount: 0,
           completedJobs: 0,

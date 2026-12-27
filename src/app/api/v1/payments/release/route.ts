@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { z } from "zod";
 import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
 import { payments, bookings, artisans } from "@/db/schema";
-import { initiateBachsArtisanPayout, type BachsCurrency } from "@/lib/bachs";
+import {
+  calculateMarketplaceSplit,
+  initiateBachsArtisanPayout,
+  type BachsCurrency,
+} from "@/lib/bachs";
+
+const releasePaymentSchema = z.object({
+  paymentId: z.string().trim().min(1, "paymentId is required"),
+});
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,15 +23,20 @@ export async function POST(req: NextRequest) {
     const guard = await requireAuth(req);
     if (!guard.ok) return guard.response;
 
-    const body = await req.json();
-    const { paymentId } = body;
+    const rawBody = await req.json().catch(() => ({}));
+    const parsed = releasePaymentSchema.safeParse(rawBody);
 
-    if (!paymentId) {
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "paymentId is required" },
+        {
+          error: parsed.error.issues[0]?.message || "paymentId is required",
+          code: "VALIDATION_ERROR",
+        },
         { status: 400 }
       );
     }
+
+    const { paymentId } = parsed.data;
 
     const [payment] = await db
       .select()
@@ -42,7 +56,7 @@ export async function POST(req: NextRequest) {
     const isBookingCustomer =
       caller.email.toLowerCase() === payment.clientEmail.toLowerCase();
 
-    // SECURITY FIX S3: Only an Administrator or the customer who funded the escrow may release payout
+    
     if (!isAdmin && !isBookingCustomer) {
       return NextResponse.json(
         {
@@ -61,34 +75,116 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let bankName = "Access Bank";
-    let accountNumber = "0148291042";
+    if (payment.status === "settling") {
+      return NextResponse.json(
+        { error: "Escrow payout is already being processed for this payment." },
+        { status: 409 }
+      );
+    }
 
-    if (payment.artisanId) {
-      const [artisan] = await db
-        .select()
-        .from(artisans)
-        .where(eq(artisans.id, payment.artisanId))
-        .limit(1);
+    if (payment.status !== "escrowed" || payment.escrowStatus !== "held") {
+      return NextResponse.json(
+        {
+          error: `Only funded escrow payments in held status can be released (current status: ${payment.status}/${payment.escrowStatus}).`,
+          code: "INVALID_ESCROW_STATE",
+        },
+        { status: 409 }
+      );
+    }
 
-      if (artisan?.bankName) bankName = artisan.bankName;
-      if (artisan?.bankAccountNumber) accountNumber = artisan.bankAccountNumber;
+    
+    if (!payment.artisanId) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot release escrow: No artisan account is linked to this payment.",
+          code: "MISSING_ARTISAN_PAYOUT_DETAILS",
+        },
+        { status: 400 }
+      );
+    }
+
+    const [artisan] = await db
+      .select({
+        bankName: artisans.bankName,
+        bankAccountNumber: artisans.bankAccountNumber,
+        bankAccountName: artisans.bankAccountName,
+      })
+      .from(artisans)
+      .where(eq(artisans.id, payment.artisanId))
+      .limit(1);
+
+    const bankName = artisan?.bankName?.trim();
+    const accountNumber = artisan?.bankAccountNumber?.trim();
+
+    if (!bankName || !accountNumber) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot release escrow: Artisan bank payout details (bank name and account number) are incomplete.",
+          code: "MISSING_ARTISAN_PAYOUT_DETAILS",
+        },
+        { status: 400 }
+      );
     }
 
     const payoutAmount =
       payment.artisanPayout > 0
         ? payment.artisanPayout
-        : Math.round(payment.amount * 0.9);
+        : calculateMarketplaceSplit(payment.amount).artisanPayout;
 
-    const payoutResult = await initiateBachsArtisanPayout({
-      amount: payoutAmount,
-      currency: (payment.currency as BachsCurrency) || "NGN",
-      recipientName: payment.artisanName,
-      bankName,
-      accountNumber,
-      reference: `${payment.reference}-PAYOUT`,
-      narration: `Skilled4U Escrow Settlement (${payment.reference})`,
-    });
+    if (!Number.isFinite(payoutAmount) || payoutAmount <= 0) {
+      return NextResponse.json(
+        { error: "Invalid payout amount for this payment." },
+        { status: 400 }
+      );
+    }
+
+    
+    const [claimedPayment] = await db
+      .update(payments)
+      .set({
+        status: "settling",
+      })
+      .where(
+        and(
+          eq(payments.id, payment.id),
+          eq(payments.status, "escrowed"),
+          eq(payments.escrowStatus, "held")
+        )
+      )
+      .returning();
+
+    if (!claimedPayment) {
+      return NextResponse.json(
+        {
+          error:
+            "Escrow payout is already in progress or has already been settled.",
+          code: "CONCURRENT_RELEASE_CONFLICT",
+        },
+        { status: 409 }
+      );
+    }
+
+    let payoutResult;
+    try {
+      payoutResult = await initiateBachsArtisanPayout({
+        amount: payoutAmount,
+        currency: (payment.currency as BachsCurrency) || "NGN",
+        recipientName: artisan?.bankAccountName?.trim() || payment.artisanName,
+        bankName,
+        accountNumber,
+        reference: `${payment.reference}-PAYOUT`,
+        narration: `Skilled4U Escrow Settlement (${payment.reference})`,
+      });
+    } catch (payoutError) {
+      // Revert claim so the payout can be safely retried after provider failure
+      await db
+        .update(payments)
+        .set({ status: "escrowed" })
+        .where(and(eq(payments.id, payment.id), eq(payments.status, "settling")));
+      throw payoutError;
+    }
 
     const [updatedPayment] = await db
       .update(payments)
@@ -97,7 +193,7 @@ export async function POST(req: NextRequest) {
         escrowStatus: "released",
         releasedAt: new Date(),
       })
-      .where(eq(payments.id, payment.id))
+      .where(and(eq(payments.id, payment.id), eq(payments.status, "settling")))
       .returning();
 
     if (payment.bookingId) {
@@ -112,7 +208,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({
-      data: updatedPayment,
+      data: updatedPayment || claimedPayment,
       payout: payoutResult,
     });
   } catch (error) {

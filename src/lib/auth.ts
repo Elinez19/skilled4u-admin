@@ -45,7 +45,7 @@ export const auth = betterAuth({
     },
   },
   session: {
-    expiresIn: 60 * 60 * 24 * 30, // Base max (clamped per role in applyRoleSessionPolicy: 8h Admin, 7d Artisan, 30d Client)
+    expiresIn: 60 * 60 * 24 * 30, 
     updateAge: 60 * 5,
   },
   account: {
@@ -141,6 +141,10 @@ export const auth = betterAuth({
     "https://backend.skilled4u.com",
     "https://skilled4u.com",
     "https://www.skilled4u.com",
+    "https://skilled4u.ng",
+    "https://www.skilled4u.ng",
+    ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
+    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
     "skilled4u://*",
     "skilled4u-artisan://*",
     "skilled4u-customer://*",

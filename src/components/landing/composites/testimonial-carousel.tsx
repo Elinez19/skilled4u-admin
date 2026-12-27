@@ -9,19 +9,22 @@ import { SectionHeader, SectionSlab } from "@/components/landing/ui/section-slab
 import { landingContent, type TestimonialItem } from "@/content/landing";
 import { motionTokens } from "@/lib/motion";
 
-const storyImages = [
-  "/images/landing/service-ac.jpg",
-  "/images/landing/service-plumbing.svg",
-  "/images/landing/service-electrical.svg",
-];
+function resolveStoryImage(item: TestimonialItem): string {
+  const haystack = `${item.storyTitle ?? ""} ${item.storyTrade ?? ""}`.toLowerCase();
+  if (haystack.includes("plumb") || haystack.includes("pipe")) {
+    return "/images/landing/service-plumbing.svg";
+  }
+  if (
+    haystack.includes("electr") ||
+    haystack.includes("inverter") ||
+    haystack.includes("solar")
+  ) {
+    return "/images/landing/service-electrical.svg";
+  }
+  return "/images/landing/service-ac.jpg";
+}
 
-function TestimonialCard({
-  item,
-  index,
-}: {
-  item: TestimonialItem;
-  index: number;
-}) {
+function TestimonialCard({ item }: { item: TestimonialItem }) {
   const isQuote = item.type === "quote";
 
   return (
@@ -66,7 +69,7 @@ function TestimonialCard({
       ) : (
         <div className="relative flex h-[360px] flex-col justify-end overflow-hidden rounded-[34px] border-2 border-surface-porcelain bg-surface-mist p-6 shadow-gloss-float">
           <Image
-            src={storyImages[index % storyImages.length]}
+            src={resolveStoryImage(item)}
             alt={item.storyTitle ?? item.authorName}
             fill
             sizes="320px"
@@ -125,10 +128,10 @@ export function TestimonialCarouselSection() {
       {/* Horizontal Tilted Cards Strip */}
       <div
         ref={scrollRef}
-        className="mt-12 flex items-center gap-7 overflow-x-auto px-4 py-8 scrollbar-none"
+        className="mt-12 flex items-center gap-7 overflow-x-auto px-4 py-8 no-scrollbar"
       >
-        {testimonials.items.map((item, idx) => (
-          <TestimonialCard key={item.id} item={item} index={idx} />
+        {testimonials.items.map((item) => (
+          <TestimonialCard key={item.id} item={item} />
         ))}
       </div>
 

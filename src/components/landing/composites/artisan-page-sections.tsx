@@ -475,22 +475,22 @@ export function ArtisanHeroSection() {
 
         {/* Center Hero Typography & CTA Pair */}
         <div className="relative z-10 mx-auto max-w-5xl px-5 sm:px-8 pt-14 sm:pt-20 pb-0 text-center">
-          <div className="space-y-1">
+          <h1 className="space-y-1">
             <AnimatedText
-              as="h1"
+              as="span"
               text={hero.headlineLine1}
-              className="text-5xl sm:text-7xl lg:text-8xl font-extrabold leading-none text-ink-on-blue drop-shadow-sm"
+              className="block text-5xl sm:text-7xl lg:text-8xl font-extrabold leading-none text-ink-on-blue drop-shadow-sm"
             />
             <AnimatedText
-              as="h2"
+              as="span"
               text={hero.headlineLine2}
               delay={0.14}
               highlightWords={["Crowd."]}
               highlightClassName="text-accent-sky"
               underlineLastWord
-              className="text-5xl sm:text-7xl lg:text-8xl font-extrabold leading-none text-ink-on-blue drop-shadow-sm"
+              className="block text-5xl sm:text-7xl lg:text-8xl font-extrabold leading-none text-ink-on-blue drop-shadow-sm"
             />
-          </div>
+          </h1>
 
           <Reveal delay={0.24}>
             <p className="mx-auto mt-6 max-w-xl text-lg sm:text-xl font-semibold leading-relaxed text-ink-on-blue-muted">

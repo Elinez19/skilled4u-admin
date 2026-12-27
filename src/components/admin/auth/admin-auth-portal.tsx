@@ -187,15 +187,15 @@ export function AdminAuthPortal({
                     </h2>
                     <p className="mt-0.5 text-xs font-medium text-ink-secondary">
                       {step === "credentials" &&
-                        "Enter your administrator email and password to sign in to the console."}
+                        "Enter your email and password to sign in"}
                       {step === "mfa" &&
-                        "Enter the 6-digit verification code sent to your administrator inbox."}
+                        "Enter the 6-digit verification code sent to your email inbox."}
                       {step === "change_password" &&
-                        "Set a new personal password (min 8 characters) to complete first-time setup."}
+                        "Set a new password"}
                       {step === "forgot_password" &&
-                        "Enter your registered email address and we'll send you a password reset code."}
+                        "Enter your registered email address "}
                       {step === "reset_password" &&
-                        "Enter your verification code and choose a new secure password."}
+                        "Enter your verification code"}
                     </p>
                   </div>
                 </div>

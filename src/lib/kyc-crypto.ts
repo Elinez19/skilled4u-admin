@@ -131,3 +131,46 @@ export function prepareNinStorage(plainNin: string): {
   };
 }
 
+/**
+ * Sanitizes an Artisan DB row before serializing it into Admin RSC payloads or API responses.
+ * - Always strips `ninEncrypted` (AES-256-GCM ciphertext) and `ninHash` (HMAC blind index).
+ * - When `canReviewKyc` is true (`super_admin` / `kyc_moderator`), provides in-memory decrypted NIN
+ *   and retains KYC document & payout fields needed for verification.
+ * - When `canReviewKyc` is false (`dispatch_support`), masks `ninNumber` and redacts KYC URLs & bank details.
+ */
+export function sanitizeArtisanForAdmin<
+  T extends {
+    ninNumber: string | null;
+    ninEncrypted: string | null;
+    ninHash: string | null;
+    kycSelfieUrl: string | null;
+    kycIdDocumentUrl: string | null;
+    bankAccountNumber: string | null;
+    bankAccountName: string | null;
+  },
+>(row: T, canReviewKyc: boolean): T {
+  if (canReviewKyc) {
+    const plainNin =
+      decryptNin(row.ninEncrypted) ||
+      decryptNin(row.ninNumber) ||
+      row.ninNumber;
+    return {
+      ...row,
+      ninNumber: plainNin,
+      ninEncrypted: null,
+      ninHash: null,
+    };
+  }
+
+  return {
+    ...row,
+    ninNumber: maskNin(row.ninNumber || decryptNin(row.ninEncrypted)),
+    ninEncrypted: null,
+    ninHash: null,
+    kycSelfieUrl: null,
+    kycIdDocumentUrl: null,
+    bankAccountNumber: null,
+    bankAccountName: null,
+  };
+}
+

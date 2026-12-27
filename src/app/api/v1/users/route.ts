@@ -74,11 +74,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/**
- * POST /api/v1/users
- * Creates a new Customer, Administrator, or Artisan user via Better Auth (Admin only)
- * and sends a Resend welcome/onboarding email.
- */
+
 export async function POST(req: NextRequest) {
   try {
     const blocked = await protectMutationApi(req);
@@ -181,8 +177,6 @@ export async function POST(req: NextRequest) {
     });
 
     const userId = signUpRes.user.id;
-
-    // Delete the temporary session created by signUpEmail so current Admin's session is unaffected
     if (signUpRes.token) {
       const baseTok = signUpRes.token.includes(".")
         ? signUpRes.token.split(".")[0]
@@ -529,10 +523,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-/**
- * DELETE /api/v1/users?id=... or ?ids=id1,id2
- * Hard deletes user record(s) (Super Admin only).
- */
+
 export async function DELETE(req: NextRequest) {
   try {
     const blocked = await protectMutationApi(req);
@@ -575,8 +566,6 @@ export async function DELETE(req: NextRequest) {
         { status: 404 }
       );
     }
-
-    // Safety checks for every target user
     for (const targetUser of targetUsers) {
       const check = assertCanManageTarget(
         superGuard.auth.user,

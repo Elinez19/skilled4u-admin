@@ -1,5 +1,3 @@
-import type { PaymentRow } from "@/db/schema";
-
 export type EscrowFilter = "all" | "held" | "released" | "pending";
 export type PaymentChannel = "card" | "bank_transfer" | "mobile_money" | "usdt";
 export type EscrowStateOption = "held" | "released" | "pending" | "refunded";

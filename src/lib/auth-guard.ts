@@ -36,16 +36,16 @@ export const ROLE_SESSION_POLICY: Record<
   { maxAgeSeconds: number; idleTimeoutSeconds: number }
 > = {
   admin: {
-    maxAgeSeconds: 8 * 60 * 60, // 8 hours (28,800s)
-    idleTimeoutSeconds: 30 * 60, // 30 minutes (1,800s)
+    maxAgeSeconds: 8 * 60 * 60, 
+    idleTimeoutSeconds: 30 * 60, 
   },
   artisan: {
-    maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days (604,800s)
-    idleTimeoutSeconds: 24 * 60 * 60, // 24 hours (86,400s)
+    maxAgeSeconds: 7 * 24 * 60 * 60,
+    idleTimeoutSeconds: 24 * 60 * 60, 
   },
   client: {
-    maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days (2,592,000s)
-    idleTimeoutSeconds: 7 * 24 * 60 * 60, // 7 days (604,800s)
+    maxAgeSeconds: 30 * 24 * 60 * 60, 
+    idleTimeoutSeconds: 7 * 24 * 60 * 60, 
   },
 };
 
@@ -79,12 +79,7 @@ export function normalizeUserRole(
   return "client";
 }
 
-/**
- * Resolves the granular RBAC scope for an Administrator user:
- * - `super_admin`: Full platform access including creating/managing Admins, KYC decryption, & settings.
- * - `kyc_moderator`: Authorized to view decrypted NINs, review KYC selfies/IDs, approve/reject Artisans, & handle disputes.
- * - `dispatch_support`: Authorized to manage bookings, live dispatch, and customer helpdesk (cannot manage Admins or approve KYC).
- */
+
 export function resolveAdminScope(
   user: Pick<UserRow, "role" | "email"> & {
     adminRoleTitle?: string | null;
@@ -92,7 +87,6 @@ export function resolveAdminScope(
     adminScope?: string | null;
   }
 ): AdminScope {
-  // 1. Direct explicit adminScope column
   if (
     user.adminScope === "super_admin" ||
     user.adminScope === "kyc_moderator" ||
@@ -100,8 +94,6 @@ export function resolveAdminScope(
   ) {
     return user.adminScope;
   }
-
-  // Least-privilege fallback instead of guessing from job title strings
   return "dispatch_support";
 }
 
@@ -130,12 +122,7 @@ export function canAdminReviewKyc(
   return scope === "super_admin" || scope === "kyc_moderator";
 }
 
-/**
- * Validates whether an actor admin can perform an administrative action against a target user.
- * Enforces:
- * - Cannot suspend, delete, or change role/scope of oneself.
- * - Only super_admin can modify or delete other administrator accounts.
- */
+
 export function assertCanManageTarget(
   actor: UserRow,
   targetUser: UserRow,
@@ -170,9 +157,6 @@ export function assertCanManageTarget(
   return { ok: true };
 }
 
-/**
- * Verifies strict 1-Email-1-Role separation across the Web Admin Portal, Customer Mobile App, and Artisan Mobile App.
- */
 export function verifyPortalRoleMatch(params: {
   userRole: NormalizedRole;
   portal?: string | null;
@@ -197,7 +181,7 @@ export function verifyPortalRoleMatch(params: {
     return { ok: true };
   }
 
-  // Any mobile portal ("mobile", "customer", "client", "artisan") blocks Admin accounts
+  
   if (
     (normPortal === "mobile" ||
       normPortal === "customer" ||
@@ -240,15 +224,11 @@ export function verifyPortalRoleMatch(params: {
   return { ok: true };
 }
 
-// ---------------------------------------------------------------------------
-// Two-Step Admin Login MFA Challenge Token (HMAC-SHA256, 5-minute TTL)
-// & 30-Day Admin Trusted Device Token
-// ---------------------------------------------------------------------------
+
 const ADMIN_MFA_TTL_MS = 5 * 60 * 1000;
 export const ADMIN_TRUSTED_DEVICE_COOKIE = "skilled4u_admin_trusted_device";
-// Long-lived (sliding) device trust: OTP is only required the first time an admin signs in
-// on a given device/browser, or after their password is changed/reset.
-export const ADMIN_TRUSTED_DEVICE_TTL_SECONDS = 365 * 24 * 60 * 60; // 1 year (renewed on each trusted sign-in)
+
+export const ADMIN_TRUSTED_DEVICE_TTL_SECONDS = 365 * 24 * 60 * 60;
 const ADMIN_TRUSTED_DEVICE_TTL_MS = ADMIN_TRUSTED_DEVICE_TTL_SECONDS * 1000;
 
 export interface AdminMfaChallengePayload {
@@ -266,11 +246,10 @@ export interface AdminTrustedDevicePayload {
   purpose: "admin_trusted_device";
   issuedAt: number;
   expiresAt: number;
-  /** Fingerprint of the credential password hash; trust is revoked when the password changes. */
   credentialFingerprint?: string;
 }
 
-// In-memory single-use replay protection for MFA challenge tokens
+  
 const consumedChallengeTokens = new Map<string, number>();
 
 function pruneConsumedChallenges() {
@@ -285,7 +264,7 @@ function pruneConsumedChallenges() {
 export function consumeAdminMfaChallenge(jti: string, expiresAt: number): boolean {
   pruneConsumedChallenges();
   if (consumedChallengeTokens.has(jti)) {
-    return false; // Already consumed
+    return false;
   }
   consumedChallengeTokens.set(jti, expiresAt);
   return true;
@@ -392,11 +371,6 @@ export function verifyAdminMfaChallengeToken(
   }
 }
 
-/**
- * Returns a stable, non-reversible fingerprint of the user's current credential password hash.
- * Changes whenever the password is changed or reset, which revokes all previously trusted devices
- * without being affected by unrelated profile updates (name, phone, scope, etc.).
- */
 export async function getAdminCredentialFingerprint(
   userId: string
 ): Promise<string> {
@@ -481,7 +455,7 @@ export function verifyAdminTrustedDeviceToken(
       return false;
     }
 
-    // Invalidate if the password has been changed/reset since this device was trusted
+  
     if (decoded.credentialFingerprint !== expectedCredentialFingerprint) {
       return false;
     }
@@ -534,11 +508,7 @@ export function computeSessionPolicy(
   };
 }
 
-/**
- * Stamps the role-specific absolute expiration (`expiresAt`) and fresh activity timestamp (`updatedAt`)
- * onto a newly created session in NeonDB.
- * Also enforces single-active-device concurrency for Artisans (`role === "artisan"`), revoking older device sessions.
- */
+
 export async function applyRoleSessionPolicy(
   sessionIdOrToken: string,
   roleInput: string | null | undefined,
@@ -569,7 +539,7 @@ export async function applyRoleSessionPolicy(
       userId: sessionTable.userId,
     });
 
-  // Enforce single active mobile device for Artisans: revoke all other sessions for this Artisan
+  
   const shouldRevokeOthers = options?.revokeOtherArtisanSessions ?? true;
   if (
     role === "artisan" &&
@@ -609,7 +579,7 @@ function decodeSessionCookieToken(rawCookieValue: string): string | null {
         return rawToken;
       }
     } catch {
-      // Fallback for native Better Auth internal signing
+     
     }
     return rawToken;
   }
@@ -627,7 +597,6 @@ function extractRawTokensFromRequest(req: Request): string[] {
   }
 
   const cookieHeader = req.headers.get("cookie") || "";
-  // Prefer HTTPS __Secure- cookie before plain cookie so a stale non-secure cookie never masks a valid session
   const secureMatches = [
     ...cookieHeader.matchAll(/(?:^|;\s*)__Secure-better-auth\.session_token=([^;]+)/g),
   ];
@@ -647,16 +616,13 @@ function extractRawTokensFromRequest(req: Request): string[] {
   return tokens;
 }
 
-/**
- * Resolves the authenticated session with detailed failure codes (including role-based idle timeout
- * and absolute max-age timeout enforcement for Admin, Artisan, and Customer accounts).
- */
+
 export async function resolveAuthSessionDetailed(
   req: Request
 ): Promise<DetailedAuthResolution> {
   let foundSession: typeof sessionTable.$inferSelect | null = null;
 
-  // 1. Check raw token(s) from Authorization Bearer header or session cookies directly in NeonDB
+ 
   const candidateTokens = extractRawTokensFromRequest(req);
   for (const candidateToken of candidateTokens) {
     const [row] = await db
@@ -669,8 +635,6 @@ export async function resolveAuthSessionDetailed(
       break;
     }
   }
-
-  // 2. Fallback to Better Auth getSession if not resolved by direct token lookup
   if (!foundSession) {
     try {
       const baSession = await auth.api.getSession({
@@ -687,7 +651,6 @@ export async function resolveAuthSessionDetailed(
         }
       }
     } catch {
-      // Ignore and handle null foundSession below
     }
   }
 
@@ -716,7 +679,7 @@ export async function resolveAuthSessionDetailed(
     };
   }
 
-  // Enforce account standing (banned or suspended users are immediately revoked)
+ 
   if (dbUser.banned || dbUser.accountStatus === "suspended") {
     await db
       .delete(sessionTable)
@@ -736,13 +699,12 @@ export async function resolveAuthSessionDetailed(
   const updatedMs = new Date(foundSession.updatedAt).getTime();
   const expiresMs = new Date(foundSession.expiresAt).getTime();
 
-  // Enforce role-based absolute max lifetime (8h for Admin, 7d for Artisan, 30d for Customer)
+  
   const roleHardExpiryMs = Math.min(
     expiresMs,
     createdMs + policy.maxAgeSeconds * 1000
   );
 
-  // Enforce role-based sliding idle timeout (30m for Admin, 24h for Artisan, 7d for Customer)
   const roleIdleExpiryMs = updatedMs + policy.idleTimeoutSeconds * 1000;
 
   if (nowMs > roleHardExpiryMs || nowMs > roleIdleExpiryMs) {
@@ -761,8 +723,6 @@ export async function resolveAuthSessionDetailed(
         : `Your ${role} session has reached its maximum lifetime. Please sign in again.`,
     };
   }
-
-  // Slide the idle window forward (throttled to at most once every 30 seconds to minimize DB writes)
   let effectiveUpdatedAt = new Date(foundSession.updatedAt);
   const effectiveExpiresAt = new Date(roleHardExpiryMs);
 
@@ -799,10 +759,6 @@ export async function resolveAuthSessionDetailed(
   };
 }
 
-/**
- * Resolves the authenticated user and session from either Cookie or Bearer token.
- * Returns null if unauthenticated, suspended, or timed out.
- */
 export async function resolveAuthSession(
   req: Request
 ): Promise<ResolvedAuthContext | null> {
@@ -810,9 +766,7 @@ export async function resolveAuthSession(
   return res.context;
 }
 
-/**
- * Guard helper for API routes requiring an authenticated user (optionally restricted to specific roles).
- */
+
 export async function requireAuth(
   req: Request,
   allowedRoles?: NormalizedRole[]
@@ -855,10 +809,6 @@ export async function requireAuth(
   return { ok: true, auth: resolution.context };
 }
 
-/**
- * Guard helper for Admin-only API routes, with optional granular RBAC scope enforcement
- * (`super_admin` | `kyc_moderator` | `dispatch_support`).
- */
 export async function requireAdmin(
   req: Request,
   allowedScopes?: AdminScope[]
@@ -892,10 +842,6 @@ export async function requireAdmin(
 
   return baseGuard;
 }
-
-/**
- * Builds the standardized role-specific onboarding checklist for mobile and web clients.
- */
 export function buildOnboardingChecklist(
   user: UserRow,
   artisanProfile: ArtisanRow | null

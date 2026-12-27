@@ -52,16 +52,18 @@ export function useBookingsDispatch(
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, ...patch }),
         });
-        if (res.ok) {
-          const { data } = await res.json();
-          setItems((prev) => prev.map((b) => (b.id === id ? data : b)));
-          router.refresh();
-        } else {
-          setItems((prev) =>
-            prev.map((b) => (b.id === id ? { ...b, ...patch } : b))
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notifySaved(
+            `Error: ${json?.error || "Failed to update booking dispatch"}`
           );
+          return;
         }
+        setItems((prev) => prev.map((b) => (b.id === id ? json.data : b)));
+        router.refresh();
         notifySaved("Booking dispatch updated");
+      } catch {
+        notifySaved("Error: Network error while updating booking");
       } finally {
         setBusyId(null);
       }
@@ -71,17 +73,27 @@ export function useBookingsDispatch(
 
   const deleteBooking = useCallback(
     async (id: string, onDeleted?: () => void) => {
-      setItems((prev) => prev.filter((b) => b.id !== id));
-      onDeleted?.();
+      setBusyId(id);
       try {
-        await fetch(`/api/v1/bookings?id=${encodeURIComponent(id)}`, {
+        const res = await fetch(`/api/v1/bookings?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
         });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notifySaved(
+            `Error: ${json?.error || "Failed to delete booking"}`
+          );
+          return;
+        }
+        setItems((prev) => prev.filter((b) => b.id !== id));
+        onDeleted?.();
         router.refresh();
+        notifySaved("Booking removed from queue");
       } catch {
-        // Optimistically removed
+        notifySaved("Error: Network error while deleting booking");
+      } finally {
+        setBusyId(null);
       }
-      notifySaved("Booking removed from queue");
     },
     [notifySaved, router]
   );
@@ -114,19 +126,17 @@ export function useBookingsDispatch(
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
-          if (res.ok) {
-            const { data } = await res.json();
-            setItems((prev) =>
-              prev.map((b) => (b.id === editingId ? data : b))
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            notifySaved(
+              `Error: ${json?.error || "Failed to update booking"}`
             );
-            router.refresh();
-          } else {
-            setItems((prev) =>
-              prev.map((b) =>
-                b.id === editingId ? { ...b, ...payload } : b
-              )
-            );
+            return false;
           }
+          setItems((prev) =>
+            prev.map((b) => (b.id === editingId ? json.data : b))
+          );
+          router.refresh();
           notifySaved(`Updated booking ${editingCode || editingId}`);
           return true;
         } else {
@@ -144,44 +154,22 @@ export function useBookingsDispatch(
               scheduledDate: formData.scheduledDate,
               scheduledTime: formData.scheduledTime,
               agreedAmount: Number(formData.agreedAmount),
-              status: formData.bookingStatus,
-              paymentStatus: formData.paymentStatus,
             }),
           });
-          if (res.ok) {
-            const { data } = await res.json();
-            setItems((prev) => [data, ...prev]);
-            router.refresh();
-          } else {
-            const fallbackBooking: BookingRow = {
-              id: `bk_${Date.now()}`,
-              bookingCode: `S4U-2026-${Math.floor(
-                1000 + Math.random() * 9000
-              )}`,
-              clientId: null,
-              clientName: formData.clientName,
-              clientEmail: formData.clientEmail,
-              clientPhone: formData.clientPhone,
-              artisanId: "emeka-okafor",
-              artisanName: formData.artisanName,
-              categoryId: null,
-              serviceTitle: formData.serviceTitle,
-              description: formData.serviceTitle,
-              status: formData.bookingStatus,
-              scheduledDate: formData.scheduledDate,
-              scheduledTime: formData.scheduledTime,
-              address: formData.address,
-              agreedAmount: Number(formData.agreedAmount),
-              paymentStatus: formData.paymentStatus,
-              createdAt: new Date(),
-              updatedAt: new Date(),
-            };
-            setItems((prev) => [fallbackBooking, ...prev]);
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            notifySaved(
+              `Error: ${json?.error || "Failed to create booking"}`
+            );
+            return false;
           }
+          setItems((prev) => [json.data, ...prev]);
+          router.refresh();
           notifySaved(`Dispatched new booking for ${formData.clientName}`);
           return true;
         }
       } catch {
+        notifySaved("Error: Network error while saving booking");
         return false;
       } finally {
         setSaving(false);
@@ -191,24 +179,67 @@ export function useBookingsDispatch(
   );
 
   const batchComplete = useCallback(
-    (selectedIds: string[]) => {
-      setItems((prev) =>
-        prev.map((b) =>
-          selectedIds.includes(b.id) ? { ...b, status: "completed" } : b
-        )
+    async (selectedIds: string[]) => {
+      if (selectedIds.length === 0) return;
+      let succeeded = 0;
+      const updatedMap = new Map<string, BookingRow>();
+
+      for (const id of selectedIds) {
+        try {
+          const res = await fetch("/api/v1/bookings", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, status: "completed" }),
+          });
+          if (res.ok) {
+            const { data } = await res.json();
+            updatedMap.set(id, data);
+            succeeded++;
+          }
+        } catch {
+          // Continue processing remaining items
+        }
+      }
+
+      if (updatedMap.size > 0) {
+        setItems((prev) => prev.map((b) => updatedMap.get(b.id) ?? b));
+        router.refresh();
+      }
+      notifySaved(
+        succeeded === selectedIds.length
+          ? `Marked ${succeeded} booking(s) as completed`
+          : `Completed ${succeeded}/${selectedIds.length} booking(s)`
       );
-      notifySaved(`Marked ${selectedIds.length} booking(s) as completed`);
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   const batchDelete = useCallback(
-    (selectedIds: string[]) => {
-      const count = selectedIds.length;
-      setItems((prev) => prev.filter((b) => !selectedIds.includes(b.id)));
-      notifySaved(`Removed ${count} booking record(s)`);
+    async (selectedIds: string[]) => {
+      if (selectedIds.length === 0) return;
+      try {
+        const res = await fetch(
+          `/api/v1/bookings?ids=${encodeURIComponent(selectedIds.join(","))}`,
+          { method: "DELETE" }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          notifySaved(
+            `Error: ${json?.error || "Failed to delete selected bookings"}`
+          );
+          return;
+        }
+        const deletedIds: string[] = Array.isArray(json?.deletedIds)
+          ? json.deletedIds
+          : selectedIds;
+        setItems((prev) => prev.filter((b) => !deletedIds.includes(b.id)));
+        router.refresh();
+        notifySaved(`Removed ${deletedIds.length} booking record(s)`);
+      } catch {
+        notifySaved("Error: Network error while deleting bookings");
+      }
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   return {

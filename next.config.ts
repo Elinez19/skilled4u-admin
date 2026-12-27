@@ -9,6 +9,23 @@ const nextConfig: NextConfig = {
       validationLevel: "manual-warning",
     },
   },
+  async redirects() {
+    return [
+      { source: "/faq", destination: "/faqs", permanent: true },
+      { source: "/vendors", destination: "/artisans", permanent: true },
+      { source: "/more", destination: "/blog", permanent: true },
+      { source: "/the-good-stuff", destination: "/blog", permanent: true },
+      { source: "/updates", destination: "/blog", permanent: true },
+      { source: "/whats-new", destination: "/blog", permanent: true },
+      { source: "/updates/:slug", destination: "/blog/:slug", permanent: true },
+      { source: "/whats-new/:slug", destination: "/blog/:slug", permanent: true },
+      {
+        source: "/blog-detail",
+        destination: "/blog/the-all-new-skilled4u-app-experience",
+        permanent: true,
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

@@ -1,5 +1,11 @@
 import { ReviewsWorkspace } from "@/components/admin/reviews";
+import { AdminPreviewNotice } from "@/components/admin/ui/admin-preview-notice";
 
 export default function AdminReviewsPage() {
-  return <ReviewsWorkspace />;
+  return (
+    <>
+      <AdminPreviewNotice moduleName="Reviews Moderation" />
+      <ReviewsWorkspace />
+    </>
+  );
 }

@@ -8,21 +8,42 @@ import { landingContent } from "@/content/landing";
 import { motionTokens } from "@/lib/motion";
 import { tokens } from "@/lib/tokens";
 
+const PRELOADER_SESSION_KEY = "s4u_preloader_seen";
+
+function readShouldShowPreloader(): boolean {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return false;
+  }
+  try {
+    return window.sessionStorage.getItem(PRELOADER_SESSION_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Inspired Preloader with Animated Wordmark + Self-Drawing Scribble Underline
+ * Inspired Preloader with Animated Wordmark + Self-Drawing Scribble Underline.
+ * Runs at most once per browser session and skips completely when prefers-reduced-motion is active.
  */
 export function Preloader() {
   const prefersReducedMotion = useReducedMotion();
-  const [visible, setVisible] = React.useState(true);
+  const [visible, setVisible] = React.useState(readShouldShowPreloader);
 
   React.useEffect(() => {
-    if (prefersReducedMotion) return;
+    if (!visible || prefersReducedMotion) return;
+
+    try {
+      window.sessionStorage.setItem(PRELOADER_SESSION_KEY, "1");
+    } catch {
+      // Ignore storage errors in private browsing modes
+    }
 
     const timer = window.setTimeout(() => {
       setVisible(false);
     }, 1550);
     return () => window.clearTimeout(timer);
-  }, [prefersReducedMotion]);
+  }, [visible, prefersReducedMotion]);
 
   const shouldRender = visible && !prefersReducedMotion;
 

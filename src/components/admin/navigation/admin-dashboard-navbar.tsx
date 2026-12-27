@@ -14,11 +14,7 @@ import { resolveActiveNavItem } from "./constants";
 import { NavIcon } from "./nav-icon";
 import type { AdminDashboardNavbarProps } from "./types";
 
-/**
- * Custom Glossy White Admin Dashboard Navbar
- * Sticky top command bar with dynamic module breadcrumbs, quick command search across
- * all 9 modules, live escrow status pill, notifications popover, and user profile avatar with dropdown.
- */
+
 export function AdminDashboardNavbar({
   pathname,
   mobileOpen,

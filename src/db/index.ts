@@ -123,7 +123,11 @@ const globalForDns = globalThis as unknown as {
   __neonDnsPatched?: boolean;
 };
 
-if (!globalForDns.__neonDnsPatched) {
+const shouldEnableNeonDnsFallback =
+  process.env.NEON_DNS_FALLBACK === "true" ||
+  process.env.NODE_ENV !== "production";
+
+if (shouldEnableNeonDnsFallback && !globalForDns.__neonDnsPatched) {
   globalForDns.__neonDnsPatched = true;
 
   // @ts-expect-error -- Node dns.lookup has multiple overload signatures
@@ -209,9 +213,12 @@ neonConfig.fetchFunction = async (
   throw lastError;
 };
 
-const connectionString =
-  process.env.DATABASE_URL ||
-  "postgresql://neondb_owner:npg_bnVFW46HRuBS@ep-calm-dream-bdk3yjpp-pooler.c-8.us-east-2.aws.neon.tech/neondb?sslmode=require";
+const connectionString = process.env.DATABASE_URL?.trim();
+if (!connectionString) {
+  throw new Error(
+    "DATABASE_URL environment variable is required to connect to Neon PostgreSQL."
+  );
+}
 
 const sql = neon(connectionString);
 export const db = drizzle(sql, { schema });

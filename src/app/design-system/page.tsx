@@ -1,4 +1,6 @@
 import * as React from "react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { BrandLogo } from "@/components/brand/logo";
 import { OffsetRing } from "@/components/brand/offset-ring";
 import { AbujaCoverageMap } from "@/components/landing/composites/abuja-coverage-map";
@@ -31,7 +33,16 @@ import { PillBadge } from "@/components/landing/ui/pill-badge";
 import { SectionHeader, SectionSlab } from "@/components/landing/ui/section-slab";
 import { landingContent } from "@/content/landing";
 
+export const metadata: Metadata = {
+  title: "Design System Preview",
+  robots: { index: false, follow: false },
+};
+
 export default function DesignSystemShowcasePage() {
+  if (process.env.NODE_ENV === "production") {
+    notFound();
+  }
+
   return (
     <div className="min-h-screen bg-surface-pearl text-ink-primary pb-16">
       <LandingNavbar />

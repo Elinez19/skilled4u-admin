@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
             trade: resolvedTrade,
             categoryId: categoryId || null,
             serviceKey: resolvedTrade.toLowerCase().split(" ")[0] || "general",
-            profileImage: "/images/landing/hero-artisan.png",
+            profileImage: "/images/landing/audience-artisan.svg",
             hourlyRate: formattedRate,
             hourlyRateNumeric: rateNum,
             about:
@@ -258,7 +258,7 @@ export async function POST(req: NextRequest) {
               Array.isArray(body.skills) && body.skills.length > 0
                 ? body.skills
                 : [resolvedTrade, "Diagnostics & Repair"],
-            portfolioImages: ["/images/landing/hero-artisan.png"],
+            portfolioImages: ["/images/landing/audience-artisan.svg"],
             rating: 5.0,
             reviewsCount: 0,
             completedJobs: 0,

@@ -48,48 +48,26 @@ export async function POST(req: NextRequest) {
     const blocked = await protectOtpEndpoint(req, normalizedEmail, "forgot-password");
     if (blocked) return blocked;
 
-    // 2. Lookup existing user
+    // 2. Lookup existing user (silently skip dispatch if missing, suspended, or wrong portal
+    // to prevent pre-authentication account, role, and status enumeration)
     const [existingUser] = await db
       .select()
       .from(userTable)
       .where(eq(userTable.email, normalizedEmail))
       .limit(1);
 
-    if (
-      existingUser &&
-      (existingUser.banned || existingUser.accountStatus === "suspended")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "This account is temporarily suspended. Please contact Skilled4U support for assistance.",
-          code: "ACCOUNT_SUSPENDED",
-        },
-        { status: 403 }
-      );
-    }
+    const isEligible =
+      Boolean(existingUser) &&
+      !existingUser.banned &&
+      existingUser.accountStatus !== "suspended" &&
+      (!portal ||
+        verifyPortalRoleMatch({
+          userRole: normalizeUserRole(existingUser.role),
+          portal,
+        }).ok);
 
-    if (existingUser && portal) {
-      const portalMatch = verifyPortalRoleMatch({
-        userRole: normalizeUserRole(existingUser.role),
-        portal,
-      });
-      if (!portalMatch.ok) {
-        return NextResponse.json(
-          {
-            error:
-              portal === "admin"
-                ? "This email address is not registered as an Administrator."
-                : "This email address is registered under a different portal.",
-            code: portalMatch.code,
-          },
-          { status: portalMatch.status }
-        );
-      }
-    }
-
-    // 3. Dispatch OTP or Link if user exists
-    if (existingUser) {
+    // 3. Dispatch OTP or Link only if user is eligible
+    if (existingUser && isEligible) {
       // Send 6-digit OTP code by default or when requested
       if (deliveryMethod === "otp" || deliveryMethod === "both") {
         await auth.api.sendVerificationOTP({

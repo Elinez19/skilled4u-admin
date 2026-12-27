@@ -4,10 +4,8 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  HelpCircle,
   Loader2,
   Sparkles,
   Trash2,
@@ -34,6 +32,8 @@ export interface AdminDialogModalProps {
   children?: React.ReactNode;
 }
 
+const emptySubscribe = () => () => {};
+
 export function AdminDialogModal({
   open,
   onOpenChange,
@@ -48,11 +48,11 @@ export function AdminDialogModal({
   confirmDisabled = false,
   children,
 }: AdminDialogModalProps) {
-  const [mounted, setMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = React.useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
 
   // Close on Escape key
   React.useEffect(() => {

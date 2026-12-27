@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export interface MarqueeProps {
@@ -17,33 +16,23 @@ export function Marquee({
   className,
   pauseOnHover = true,
 }: MarqueeProps) {
-  const prefersReducedMotion = useReducedMotion();
-  const [isPaused, setIsPaused] = React.useState(false);
-
   return (
     <div
-      className={cn("relative w-full overflow-hidden", className)}
-      onMouseEnter={() => pauseOnHover && setIsPaused(true)}
-      onMouseLeave={() => pauseOnHover && setIsPaused(false)}
+      className={cn(
+        "relative w-full overflow-hidden",
+        pauseOnHover && "s4u-marquee-pause",
+        className
+      )}
     >
-      <motion.div
-        className="flex w-max items-stretch gap-7 py-6"
-        animate={
-          prefersReducedMotion || isPaused
-            ? undefined
-            : { x: ["0%", "-50%"] }
-        }
-        transition={{
-          duration: durationSeconds,
-          ease: "linear",
-          repeat: Infinity,
-        }}
+      <div
+        className="s4u-marquee-track flex w-max items-stretch gap-7 py-6"
+        style={{ animationDuration: `${durationSeconds}s` }}
       >
         <div className="flex items-stretch gap-7">{children}</div>
         <div className="flex items-stretch gap-7" aria-hidden="true">
           {children}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

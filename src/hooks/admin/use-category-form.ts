@@ -6,9 +6,7 @@ import { DEFAULT_CATEGORY_FORM } from "@/components/admin/categories/constants";
 import type {
   BookableServiceRecord,
   CategoryFormData,
-  DispatchSla,
   FormEntityMode,
-  VisibilityStatus,
 } from "@/components/admin/categories/types";
 
 export interface UseCategoryFormReturn {
