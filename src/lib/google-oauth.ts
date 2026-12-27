@@ -6,6 +6,7 @@ import {
   artisans,
   session as sessionTable,
   user as userTable,
+  verification as verificationTable,
 } from "@/db/schema";
 import {
   applyRoleSessionPolicy,
@@ -32,8 +33,99 @@ export interface GoogleOAuthStatePayload {
   role: "client" | "artisan";
   callbackUrl: string;
   redirectUri: string;
+  mobileNonce?: string;
   issuedAt: number;
   expiresAt: number;
+}
+
+export type MobileOAuthHandoffPayload =
+  | {
+      status: "success";
+      token: string;
+      role: string;
+    }
+  | {
+      status: "error";
+      error: string;
+      errorDescription?: string;
+    };
+
+const MOBILE_HANDOFF_TTL_MS = 2 * 60 * 1000; // 2 minutes
+
+function hashMobileNonce(nonce: string): string {
+  return crypto.createHash("sha256").update(nonce).digest("hex");
+}
+
+export function sanitizeMobileOAuthNonce(
+  raw: string | null | undefined
+): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9_-]{24,128}$/.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+/**
+ * Stores a short-lived (2m), single-use mobile OAuth handoff record keyed by SHA-256(mobileNonce)
+ * so the mobile app can reliably complete sign-in even if an Android OEM browser blocks
+ * custom-scheme or intent:// deep-link returns.
+ */
+export async function storeMobileOAuthHandoff(
+  mobileNonce: string | undefined,
+  payload: MobileOAuthHandoffPayload
+): Promise<void> {
+  if (!mobileNonce) return;
+  const identifier = `google_mobile_handoff:${hashMobileNonce(mobileNonce)}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + MOBILE_HANDOFF_TTL_MS);
+
+  try {
+    await db
+      .delete(verificationTable)
+      .where(eq(verificationTable.identifier, identifier));
+
+    await db.insert(verificationTable).values({
+      id: `gmh_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+      identifier,
+      value: JSON.stringify(payload),
+      expiresAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } catch (err) {
+    console.error("Failed to store mobile Google OAuth handoff:", err);
+  }
+}
+
+/**
+ * Atomically consumes (deletes and returns) a single-use mobile OAuth handoff record.
+ */
+export async function consumeMobileOAuthHandoff(
+  mobileNonce: string
+): Promise<MobileOAuthHandoffPayload | null> {
+  const cleanNonce = sanitizeMobileOAuthNonce(mobileNonce);
+  if (!cleanNonce) return null;
+
+  const identifier = `google_mobile_handoff:${hashMobileNonce(cleanNonce)}`;
+  const deleted = await db
+    .delete(verificationTable)
+    .where(eq(verificationTable.identifier, identifier))
+    .returning();
+
+  const row = deleted[0];
+  if (!row) return null;
+
+  if (new Date(row.expiresAt).getTime() < Date.now()) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(row.value) as MobileOAuthHandoffPayload;
+  } catch {
+    return null;
+  }
 }
 
 export interface GoogleVerifiedProfile {
@@ -267,6 +359,7 @@ export function createOAuthStatePayload(params: {
   role: "client" | "artisan";
   callbackUrl: string;
   redirectUri: string;
+  mobileNonce?: string;
 }): {
   payload: GoogleOAuthStatePayload;
   codeChallenge: string;
@@ -275,6 +368,7 @@ export function createOAuthStatePayload(params: {
   const { codeVerifier, codeChallenge } = generatePkcePair();
   const state = generateOAuthState();
   const now = Date.now();
+  const cleanNonce = sanitizeMobileOAuthNonce(params.mobileNonce);
   const payload: GoogleOAuthStatePayload = {
     state,
     codeVerifier,
@@ -282,6 +376,7 @@ export function createOAuthStatePayload(params: {
     role: params.role,
     callbackUrl: sanitizeOAuthCallbackUrl(params.callbackUrl, params.portal),
     redirectUri: params.redirectUri,
+    ...(cleanNonce ? { mobileNonce: cleanNonce } : {}),
     issuedAt: now,
     expiresAt: now + STATE_TTL_MS,
   };

@@ -119,6 +119,7 @@ export async function GET(req: NextRequest) {
       : "client";
 
   const callbackUrl = searchParams.get("callbackUrl") || "skilled4u://auth/callback";
+  const mobileNonce = searchParams.get("mobileNonce") || undefined;
   const forceConfiguredCallback =
     searchParams.get("useConfiguredCallback") === "true";
 
@@ -132,6 +133,7 @@ export async function GET(req: NextRequest) {
     role,
     callbackUrl,
     redirectUri,
+    mobileNonce,
   });
 
   const googleAuthUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");

@@ -3,6 +3,7 @@ import { protectAuthLogin } from "@/lib/arcjet";
 import {
   completeGoogleAuthentication,
   GOOGLE_OAUTH_STATE_COOKIE,
+  storeMobileOAuthHandoff,
   verifyGoogleIdToken,
   verifyOAuthStatePayload,
 } from "@/lib/google-oauth";
@@ -38,6 +39,31 @@ function shouldUseHtmlDeepLinkHandoff(req: NextRequest): boolean {
   return /android/i.test(ua);
 }
 
+function buildAndroidIntentUrl(deepLinkUrl: string): string | null {
+  try {
+    const parsed = new URL(deepLinkUrl);
+    const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
+    const withoutScheme = deepLinkUrl.slice(parsed.protocol.length + 2);
+    let pkg = "";
+    if (scheme === "skilled4uapp") {
+      pkg = "com.elinez.skilled4uapp";
+    } else if (scheme === "exp" || scheme === "exps") {
+      pkg = "host.exp.exponent";
+    }
+    const intentParts = [
+      `scheme=${scheme}`,
+      "action=android.intent.action.VIEW",
+      "category=android.intent.category.BROWSABLE",
+    ];
+    if (pkg) {
+      intentParts.push(`package=${pkg}`);
+    }
+    return `intent://${withoutScheme}#Intent;${intentParts.join(";")};end`;
+  } catch {
+    return null;
+  }
+}
+
 function buildMobileDeepLinkResponse(
   req: NextRequest,
   deepLinkUrl: string,
@@ -46,23 +72,32 @@ function buildMobileDeepLinkResponse(
     title: string;
     subtitle: string;
     buttonLabel?: string;
+    hasMobileNonce?: boolean;
   }
 ): NextResponse {
   if (!shouldUseHtmlDeepLinkHandoff(req)) {
     return NextResponse.redirect(deepLinkUrl, { status: 302 });
   }
 
-  const safeHref = escapeHtml(deepLinkUrl);
+  const intentUrl = buildAndroidIntentUrl(deepLinkUrl);
+  const primaryHref = intentUrl || deepLinkUrl;
+  const safePrimaryHref = escapeHtml(primaryHref);
+  const safeDirectHref = escapeHtml(deepLinkUrl);
   const safeTitle = escapeHtml(options.title);
   const safeSubtitle = escapeHtml(options.subtitle);
   const safeButtonLabel = escapeHtml(
     options.buttonLabel || "Return to Skilled4U"
   );
-  const jsDeepLink = JSON.stringify(deepLinkUrl).replace(/</g, "\\u003c");
+  const jsPrimaryTarget = JSON.stringify(primaryHref).replace(/</g, "\\u003c");
   const isError = options.status === "error";
   const badgeBg = isError ? "#FEF2F2" : "#EFF6FF";
   const badgeColor = isError ? "#DC2626" : "#1664F6";
   const badgeText = isError ? "Sign-In Notice" : "Google Verified";
+  const closeHint = options.hasMobileNonce
+    ? isError
+      ? "Or tap ✕ at the top-left to return to Skilled4U."
+      : "Or tap ✕ at the top-left to return — you&apos;re already signed in!"
+    : "If Skilled4U didn&apos;t open automatically, tap the button above.";
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -145,10 +180,19 @@ function buildMobileDeepLinkResponse(
         text-decoration: none;
         box-shadow: 0 10px 24px rgba(22, 100, 246, 0.28);
       }
+      .alt-link {
+        display: inline-block;
+        margin-top: 14px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #1664f6;
+        text-decoration: underline;
+      }
       .hint {
-        margin-top: 16px;
+        margin-top: 14px;
         margin-bottom: 0;
         font-size: 12px;
+        line-height: 1.5;
         color: #64748b;
       }
     </style>
@@ -159,19 +203,18 @@ function buildMobileDeepLinkResponse(
       <div><span class="badge">${badgeText}</span></div>
       <h1>${safeTitle}</h1>
       <p>${safeSubtitle}</p>
-      <a id="return-app-btn" class="btn" href="${safeHref}">${safeButtonLabel}</a>
-      <p id="fallback-hint" class="hint">
-        If Skilled4U didn&apos;t open automatically, tap the button above.
-      </p>
+      <a id="return-app-btn" class="btn" href="${safePrimaryHref}">${safeButtonLabel}</a>
+      ${intentUrl ? `<a id="direct-link-btn" class="alt-link" href="${safeDirectHref}">Try direct app link</a>` : ""}
+      <p id="fallback-hint" class="hint">${closeHint}</p>
     </main>
     <script>
       (function () {
-        var target = ${jsDeepLink};
-        try {
-          window.location.replace(target);
-        } catch (e) {
-          window.location.href = target;
-        }
+        var target = ${jsPrimaryTarget};
+        setTimeout(function () {
+          try {
+            window.location.href = target;
+          } catch (e) {}
+        }, 60);
       })();
     </script>
   </body>
@@ -204,15 +247,24 @@ function scheduleOAuthBackgroundTask(task: () => Promise<void>) {
   }
 }
 
-function redirectWithOAuthError(
+async function redirectWithOAuthError(
   req: NextRequest,
   errorCode: string,
   options?: {
     reason?: string;
     message?: string;
     callbackUrl?: string | null;
+    mobileNonce?: string;
   }
 ) {
+  if (options?.mobileNonce) {
+    await storeMobileOAuthHandoff(options.mobileNonce, {
+      status: "error",
+      error: errorCode,
+      errorDescription: options.message,
+    });
+  }
+
   if (isMobileDeepLinkUrl(options?.callbackUrl)) {
     const deepLinkUrl = new URL(options!.callbackUrl!);
     deepLinkUrl.searchParams.set("error", errorCode);
@@ -229,6 +281,7 @@ function redirectWithOAuthError(
         options?.message ||
         "Tap below to return to the Skilled4U app and try again.",
       buttonLabel: "Return to Skilled4U",
+      hasMobileNonce: Boolean(options?.mobileNonce),
     });
     response.cookies.delete(GOOGLE_OAUTH_STATE_COOKIE);
     return response;
@@ -269,32 +322,36 @@ export async function GET(req: NextRequest) {
 
     const stateCheck = verifyOAuthStatePayload(stateCookie, queryState);
     const mobileCallback = stateCheck.ok ? stateCheck.payload.callbackUrl : null;
+    const mobileNonce = stateCheck.ok ? stateCheck.payload.mobileNonce : undefined;
 
     // Rate-limit invalid/unauthenticated callback hits without double-counting valid OAuth sessions
     // that already passed protectAuthLogin on GET /v1/auth/google.
     if (!stateCheck.ok) {
       const blocked = await protectAuthLogin(req);
       if (blocked) {
-        return redirectWithOAuthError(req, "rate_limited", {
+        return await redirectWithOAuthError(req, "rate_limited", {
           message: "Too many sign-in attempts. Please wait a minute and try again.",
           callbackUrl: mobileCallback,
+          mobileNonce,
         });
       }
     }
 
     if (oauthError) {
-      return redirectWithOAuthError(req, "google_cancelled", {
+      return await redirectWithOAuthError(req, "google_cancelled", {
         message: "Google sign-in was cancelled.",
         callbackUrl: mobileCallback,
+        mobileNonce,
       });
     }
 
     if (!stateCheck.ok || !code) {
-      return redirectWithOAuthError(req, "google_state_invalid", {
+      return await redirectWithOAuthError(req, "google_state_invalid", {
         message: stateCheck.ok
           ? "Missing Google authorization code."
           : stateCheck.error,
         callbackUrl: mobileCallback,
+        mobileNonce,
       });
     }
 
@@ -303,9 +360,10 @@ export async function GET(req: NextRequest) {
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
     if (!clientId || !clientSecret) {
-      return redirectWithOAuthError(req, "google_not_configured", {
+      return await redirectWithOAuthError(req, "google_not_configured", {
         message: "Google OAuth is not configured on the server.",
         callbackUrl: statePayload.callbackUrl,
+        mobileNonce: statePayload.mobileNonce,
       });
     }
 
@@ -330,9 +388,10 @@ export async function GET(req: NextRequest) {
     });
 
     if (!tokenRes.ok) {
-      return redirectWithOAuthError(req, "google_token_exchange_failed", {
+      return await redirectWithOAuthError(req, "google_token_exchange_failed", {
         message: "Failed to exchange Google authorization code.",
         callbackUrl: statePayload.callbackUrl,
+        mobileNonce: statePayload.mobileNonce,
       });
     }
 
@@ -345,18 +404,20 @@ export async function GET(req: NextRequest) {
     };
 
     if (!tokenData.id_token) {
-      return redirectWithOAuthError(req, "google_missing_id_token", {
+      return await redirectWithOAuthError(req, "google_missing_id_token", {
         message: "Google did not return an identity token.",
         callbackUrl: statePayload.callbackUrl,
+        mobileNonce: statePayload.mobileNonce,
       });
     }
 
     // Cryptographically verify id_token claims and email_verified === true
     const verified = await verifyGoogleIdToken(tokenData.id_token);
     if (!verified.ok) {
-      return redirectWithOAuthError(req, "google_unverified_email", {
+      return await redirectWithOAuthError(req, "google_unverified_email", {
         message: verified.error,
         callbackUrl: statePayload.callbackUrl,
+        mobileNonce: statePayload.mobileNonce,
       });
     }
 
@@ -388,29 +449,41 @@ export async function GET(req: NextRequest) {
 
     if (!authResult.ok) {
       if (authResult.code === "FORBIDDEN_ADMIN_PORTAL") {
-        return redirectWithOAuthError(req, "google_not_admin", {
+        return await redirectWithOAuthError(req, "google_not_admin", {
           reason: "unauthorized",
           message: authResult.error,
           callbackUrl: statePayload.callbackUrl,
+          mobileNonce: statePayload.mobileNonce,
         });
       }
       if (authResult.code === "ACCOUNT_SUSPENDED") {
-        return redirectWithOAuthError(req, "account_suspended", {
+        return await redirectWithOAuthError(req, "account_suspended", {
           reason: "unauthorized",
           message: authResult.error,
           callbackUrl: statePayload.callbackUrl,
+          mobileNonce: statePayload.mobileNonce,
         });
       }
       if (authResult.code === "ROLE_MISMATCH") {
-        return redirectWithOAuthError(req, "role_mismatch", {
+        return await redirectWithOAuthError(req, "role_mismatch", {
           reason: "unauthorized",
           message: authResult.error,
           callbackUrl: statePayload.callbackUrl,
+          mobileNonce: statePayload.mobileNonce,
         });
       }
-      return redirectWithOAuthError(req, "google_oauth_failed", {
+      return await redirectWithOAuthError(req, "google_oauth_failed", {
         message: authResult.error,
         callbackUrl: statePayload.callbackUrl,
+        mobileNonce: statePayload.mobileNonce,
+      });
+    }
+
+    if (statePayload.mobileNonce) {
+      await storeMobileOAuthHandoff(statePayload.mobileNonce, {
+        status: "success",
+        token: authResult.rawToken,
+        role: authResult.sessionPolicy.role,
       });
     }
 
@@ -428,6 +501,7 @@ export async function GET(req: NextRequest) {
         title: `Welcome, ${authResult.user.name}!`,
         subtitle: "Your Google account is verified. Returning you to the Skilled4U app…",
         buttonLabel: "Open Skilled4U App",
+        hasMobileNonce: Boolean(statePayload.mobileNonce),
       });
     } else {
       const redirectDestination = new URL(targetCallback, req.url).toString();
