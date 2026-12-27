@@ -67,7 +67,7 @@ export function AdminFormModal({
   const content = (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -89,36 +89,38 @@ export function AdminFormModal({
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", stiffness: 450, damping: 32 }}
             className={cn(
-              "relative z-10 w-full overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left",
+              "relative z-10 flex max-h-[70vh] w-full flex-col overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left",
               size === "lg" ? "max-w-2xl" : "max-w-lg"
             )}
           >
-            <div className="relative border-b border-surface-frost bg-white/80 p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3">
+            <div className="relative shrink-0 border-b border-surface-frost bg-white/80 px-5 py-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   {icon && (
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border-2 border-brand-200 bg-brand-50/80 text-brand-600">
+                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-2xl border-2 border-brand-200 bg-brand-50/80 text-brand-600">
                       {icon}
                     </div>
                   )}
-                  <div className="space-y-1">
-                    {eyebrow && (
-                      <PillBadge
-                        tone="sky"
-                        icon="dot"
-                        className="px-2.5 py-0.5 text-[10px]"
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2
+                        id="admin-form-modal-title"
+                        className="font-display text-sm sm:text-base font-extrabold tracking-tight text-brand-950"
                       >
-                        {eyebrow}
-                      </PillBadge>
-                    )}
-                    <h2
-                      id="admin-form-modal-title"
-                      className="font-display text-base sm:text-lg font-extrabold tracking-tight text-brand-950"
-                    >
-                      {title}
-                    </h2>
+                        {title}
+                      </h2>
+                      {eyebrow && (
+                        <PillBadge
+                          tone="sky"
+                          icon="dot"
+                          className="px-2 py-0.5 text-[10px]"
+                        >
+                          {eyebrow}
+                        </PillBadge>
+                      )}
+                    </div>
                     {description && (
-                      <p className="text-xs sm:text-sm font-medium text-ink-secondary">
+                      <p className="text-xs font-medium text-ink-secondary line-clamp-2">
                         {description}
                       </p>
                     )}
@@ -139,12 +141,15 @@ export function AdminFormModal({
               </div>
             </div>
 
-            <form onSubmit={onSubmit}>
-              <div className="max-h-[65vh] overflow-y-auto p-5 sm:p-6 space-y-4">
+            <form
+              onSubmit={onSubmit}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-3">
                 {children}
               </div>
 
-              <div className="flex items-center justify-end gap-3 border-t border-surface-frost bg-surface-mist/60 px-5 py-4 sm:px-6">
+              <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
                 <CtaButton
                   type="button"
                   variant="secondary"

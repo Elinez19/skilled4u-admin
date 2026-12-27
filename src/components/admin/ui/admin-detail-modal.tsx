@@ -59,7 +59,7 @@ export function AdminDetailModal({
   const content = (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -78,31 +78,31 @@ export function AdminDetailModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", stiffness: 450, damping: 32 }}
-            className="relative z-10 w-full max-w-xl overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left"
+            className="relative z-10 flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left"
           >
-            <div className="relative border-b border-surface-frost bg-white/80 p-5 sm:p-6">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3 min-w-0">
+            <div className="relative shrink-0 border-b border-surface-frost bg-white/80 px-5 py-3.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   {avatar && <div className="shrink-0">{avatar}</div>}
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
+                      <h2
+                        id="admin-detail-modal-title"
+                        className="truncate font-display text-sm sm:text-base font-extrabold tracking-tight text-brand-950"
+                      >
+                        {title}
+                      </h2>
+                      {status && <AdminStatusPill status={status} />}
                       {eyebrow && (
                         <PillBadge
                           tone="sky"
                           icon="dot"
-                          className="px-2.5 py-0.5 text-[10px]"
+                          className="px-2 py-0.5 text-[10px]"
                         >
                           {eyebrow}
                         </PillBadge>
                       )}
-                      {status && <AdminStatusPill status={status} />}
                     </div>
-                    <h2
-                      id="admin-detail-modal-title"
-                      className="truncate font-display text-base sm:text-lg font-extrabold tracking-tight text-brand-950"
-                    >
-                      {title}
-                    </h2>
                     {subtitle && (
                       <p className="truncate text-xs font-semibold text-ink-secondary">
                         {subtitle}
@@ -122,12 +122,12 @@ export function AdminDetailModal({
               </div>
             </div>
 
-            <div className="max-h-[65vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs sm:text-sm">
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-3 text-xs sm:text-sm">
               {children}
             </div>
 
             {footer && (
-              <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3.5 sm:px-6">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
                 {footer}
               </div>
             )}
@@ -150,7 +150,7 @@ export function AdminDetailGrid({
   return (
     <div
       className={cn(
-        "grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border-2 border-brand-100 bg-surface-pearl/70 p-4",
+        "grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-2xl border-2 border-brand-100 bg-surface-pearl/70 p-3",
         className
       )}
     >

@@ -95,7 +95,7 @@ export function AdminDialogModal({
   const content = (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
           {/* Backdrop Overlay */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -118,15 +118,15 @@ export function AdminDialogModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ type: "spring", stiffness: 450, damping: 32 }}
-            className="relative z-10 w-full max-w-lg overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left"
+            className="relative z-10 flex max-h-[70vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border-2 border-brand-200 bg-surface-porcelain shadow-gloss-elevated text-left"
           >
             {/* Header Area */}
-            <div className="relative border-b border-surface-frost p-5 sm:p-6 bg-white/70">
-              <div className="flex items-start justify-between gap-4">
+            <div className="relative shrink-0 border-b border-surface-frost bg-white/70 px-5 py-3.5">
+              <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div
                     className={cn(
-                      "grid h-10 w-10 shrink-0 place-items-center rounded-2xl border-2",
+                      "grid h-9 w-9 shrink-0 place-items-center rounded-2xl border-2",
                       variant === "danger" &&
                         "border-accent-error/30 bg-rose-50/80",
                       variant === "warning" &&
@@ -140,24 +140,24 @@ export function AdminDialogModal({
                     {renderIcon()}
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {eyebrow && (
                       <PillBadge
                         tone={getToneBadge()}
                         icon="shield"
-                        className="px-2.5 py-0.5 text-[10px]"
+                        className="px-2 py-0.5 text-[10px]"
                       >
                         {eyebrow}
                       </PillBadge>
                     )}
                     <h2
                       id="admin-dialog-title"
-                      className="font-display text-base sm:text-lg font-extrabold tracking-tight text-brand-950"
+                      className="font-display text-sm sm:text-base font-extrabold tracking-tight text-brand-950"
                     >
                       {title}
                     </h2>
                     {description && (
-                      <p className="text-xs sm:text-sm font-semibold text-ink-secondary">
+                      <p className="text-xs font-semibold text-ink-secondary">
                         {description}
                       </p>
                     )}
@@ -180,13 +180,13 @@ export function AdminDialogModal({
 
             {/* Modal Body */}
             {children && (
-              <div className="p-5 sm:p-6 text-xs sm:text-sm space-y-4 text-ink-primary max-h-[65vh] overflow-y-auto">
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 text-xs sm:text-sm space-y-3 text-ink-primary">
                 {children}
               </div>
             )}
 
             {/* Modal Footer CTA Bar */}
-            <div className="flex items-center justify-end gap-3 border-t border-surface-frost bg-surface-mist/60 px-5 py-4 sm:px-6">
+            <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
               <CtaButton
                 type="button"
                 variant="secondary"
