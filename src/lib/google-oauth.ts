@@ -97,6 +97,7 @@ export function sanitizeOAuthCallbackUrl(
   }
   const allowedSchemes = [
     "skilled4u://",
+    "skilled4uapp://",
     "skilled4u-artisan://",
     "skilled4u-customer://",
     "exp://",
@@ -153,29 +154,34 @@ export async function resolveGoogleRedirectUri(
 ): Promise<string> {
   const configured = process.env.GOOGLE_CALLBACK_URL?.trim();
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const localCallback = `${reqUrl.origin}/v1/auth/google/callback`;
-  const isLocalHost =
-    reqUrl.hostname === "localhost" || reqUrl.hostname === "127.0.0.1";
+  const sameOriginCallback = `${reqUrl.origin}/v1/auth/google/callback`;
 
   if (configured) {
-    if (forceConfiguredCallback || !isLocalHost) {
+    let configuredMatchesOrigin = false;
+    try {
+      configuredMatchesOrigin = new URL(configured).origin === reqUrl.origin;
+    } catch {
+      configuredMatchesOrigin = false;
+    }
+
+    if (forceConfiguredCallback || configuredMatchesOrigin) {
       return configured;
     }
 
     if (clientId) {
-      const localAuthorized = await isRedirectUriAuthorizedByGoogle(
+      const sameOriginAuthorized = await isRedirectUriAuthorizedByGoogle(
         clientId,
-        localCallback
+        sameOriginCallback
       );
-      if (localAuthorized) {
-        return localCallback;
+      if (sameOriginAuthorized) {
+        return sameOriginCallback;
       }
     }
 
     return configured;
   }
 
-  return localCallback;
+  return sameOriginCallback;
 }
 
 export function signOAuthStatePayload(payload: GoogleOAuthStatePayload): string {

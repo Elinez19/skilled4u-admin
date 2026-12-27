@@ -7,14 +7,42 @@ import {
   verifyOAuthStatePayload,
 } from "@/lib/google-oauth";
 
-function redirectToLoginWithError(
+function isMobileDeepLinkUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith("skilled4u://") ||
+    url.startsWith("skilled4uapp://") ||
+    url.startsWith("skilled4u-artisan://") ||
+    url.startsWith("skilled4u-customer://") ||
+    url.startsWith("exp://")
+  );
+}
+
+function redirectWithOAuthError(
   req: NextRequest,
   errorCode: string,
-  reason?: string
+  options?: {
+    reason?: string;
+    message?: string;
+    callbackUrl?: string | null;
+  }
 ) {
+  if (isMobileDeepLinkUrl(options?.callbackUrl)) {
+    const deepLinkUrl = new URL(options!.callbackUrl!);
+    deepLinkUrl.searchParams.set("error", errorCode);
+    if (options?.message) {
+      deepLinkUrl.searchParams.set("error_description", options.message);
+    }
+    const response = NextResponse.redirect(deepLinkUrl.toString(), {
+      status: 302,
+    });
+    response.cookies.delete(GOOGLE_OAUTH_STATE_COOKIE);
+    return response;
+  }
+
   const loginUrl = new URL("/login", req.url);
-  if (reason) {
-    loginUrl.searchParams.set("reason", reason);
+  if (options?.reason) {
+    loginUrl.searchParams.set("reason", options.reason);
   }
   loginUrl.searchParams.set("error", errorCode);
   const response = NextResponse.redirect(loginUrl, { status: 302 });
@@ -44,17 +72,27 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = req.nextUrl;
     const oauthError = searchParams.get("error");
-    if (oauthError) {
-      return redirectToLoginWithError(req, "google_cancelled");
-    }
-
     const code = searchParams.get("code");
     const queryState = searchParams.get("state");
     const stateCookie = req.cookies.get(GOOGLE_OAUTH_STATE_COOKIE)?.value;
 
     const stateCheck = verifyOAuthStatePayload(stateCookie, queryState);
+    const mobileCallback = stateCheck.ok ? stateCheck.payload.callbackUrl : null;
+
+    if (oauthError) {
+      return redirectWithOAuthError(req, "google_cancelled", {
+        message: "Google sign-in was cancelled.",
+        callbackUrl: mobileCallback,
+      });
+    }
+
     if (!stateCheck.ok || !code) {
-      return redirectToLoginWithError(req, "google_state_invalid");
+      return redirectWithOAuthError(req, "google_state_invalid", {
+        message: stateCheck.ok
+          ? "Missing Google authorization code."
+          : stateCheck.error,
+        callbackUrl: mobileCallback,
+      });
     }
 
     const statePayload = stateCheck.payload;
@@ -62,7 +100,10 @@ export async function GET(req: NextRequest) {
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
 
     if (!clientId || !clientSecret) {
-      return redirectToLoginWithError(req, "google_not_configured");
+      return redirectWithOAuthError(req, "google_not_configured", {
+        message: "Google OAuth is not configured on the server.",
+        callbackUrl: statePayload.callbackUrl,
+      });
     }
 
     // Exchange authorization code + PKCE code_verifier for Google tokens
@@ -86,7 +127,10 @@ export async function GET(req: NextRequest) {
     });
 
     if (!tokenRes.ok) {
-      return redirectToLoginWithError(req, "google_token_exchange_failed");
+      return redirectWithOAuthError(req, "google_token_exchange_failed", {
+        message: "Failed to exchange Google authorization code.",
+        callbackUrl: statePayload.callbackUrl,
+      });
     }
 
     const tokenData = (await tokenRes.json()) as {
@@ -98,13 +142,19 @@ export async function GET(req: NextRequest) {
     };
 
     if (!tokenData.id_token) {
-      return redirectToLoginWithError(req, "google_missing_id_token");
+      return redirectWithOAuthError(req, "google_missing_id_token", {
+        message: "Google did not return an identity token.",
+        callbackUrl: statePayload.callbackUrl,
+      });
     }
 
     // Cryptographically verify id_token claims and email_verified === true
     const verified = await verifyGoogleIdToken(tokenData.id_token);
     if (!verified.ok) {
-      return redirectToLoginWithError(req, "google_unverified_email");
+      return redirectWithOAuthError(req, "google_unverified_email", {
+        message: verified.error,
+        callbackUrl: statePayload.callbackUrl,
+      });
     }
 
     const ipAddress =
@@ -134,30 +184,35 @@ export async function GET(req: NextRequest) {
 
     if (!authResult.ok) {
       if (authResult.code === "FORBIDDEN_ADMIN_PORTAL") {
-        return redirectToLoginWithError(
-          req,
-          "google_not_admin",
-          "unauthorized"
-        );
+        return redirectWithOAuthError(req, "google_not_admin", {
+          reason: "unauthorized",
+          message: authResult.error,
+          callbackUrl: statePayload.callbackUrl,
+        });
       }
       if (authResult.code === "ACCOUNT_SUSPENDED") {
-        return redirectToLoginWithError(
-          req,
-          "account_suspended",
-          "unauthorized"
-        );
+        return redirectWithOAuthError(req, "account_suspended", {
+          reason: "unauthorized",
+          message: authResult.error,
+          callbackUrl: statePayload.callbackUrl,
+        });
       }
-      return redirectToLoginWithError(req, "google_oauth_failed");
+      if (authResult.code === "ROLE_MISMATCH") {
+        return redirectWithOAuthError(req, "role_mismatch", {
+          reason: "unauthorized",
+          message: authResult.error,
+          callbackUrl: statePayload.callbackUrl,
+        });
+      }
+      return redirectWithOAuthError(req, "google_oauth_failed", {
+        message: authResult.error,
+        callbackUrl: statePayload.callbackUrl,
+      });
     }
 
     // Determine redirect target (support mobile custom deep links or internal web routes)
     const targetCallback = statePayload.callbackUrl || "/admin";
-    const isMobileDeepLink =
-      targetCallback.startsWith("skilled4u://") ||
-      targetCallback.startsWith("skilled4uapp://") ||
-      targetCallback.startsWith("skilled4u-artisan://") ||
-      targetCallback.startsWith("skilled4u-customer://") ||
-      targetCallback.startsWith("exp://");
+    const isMobileDeepLink = isMobileDeepLinkUrl(targetCallback);
 
     let redirectDestination: string;
     if (isMobileDeepLink) {
@@ -195,7 +250,7 @@ export async function GET(req: NextRequest) {
       throw error;
     }
     console.error("GET /api/v1/auth/google/callback error:", error);
-    return redirectToLoginWithError(req, "google_oauth_failed");
+    return redirectWithOAuthError(req, "google_oauth_failed");
   }
 }
 
