@@ -15,7 +15,14 @@ export interface RecordAdminAuditInput {
     | "reset_password"
     | "revoke_sessions"
     | "verify_artisan"
-    | "reject_artisan";
+    | "reject_artisan"
+    | "update_settings"
+    | "delete_settings"
+    | "update_payment"
+    | "delete_payment"
+    | "manage_support_ticket"
+    | "manage_dispute"
+    | "manage_review";
   targetUserId?: string | null;
   targetUserEmail?: string | null;
   targetRole?: string | null;

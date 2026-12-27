@@ -16,9 +16,12 @@
     "db:sync": "tsx src/db/preflight-check.ts && drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts",
+    "db:migrate:support": "tsx src/db/migrate-settings-support.ts",
+    "db:rotate-kyc": "tsx src/db/rotate-kyc-key.ts",
     "auth:verify": "tsx src/db/verify-auth.ts",
     "auth:verify-reset": "tsx src/db/verify-forgot-reset-password.ts",
-    "users:verify": "tsx src/db/verify-user-management.ts"
+    "users:verify": "tsx src/db/verify-user-management.ts",
+    "fixes:verify": "tsx src/db/verify-fixes.ts"
   },
   "dependencies": {
     "@arcjet/next": "^1.15.0",

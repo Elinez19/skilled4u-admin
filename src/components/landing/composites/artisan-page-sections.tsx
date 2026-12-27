@@ -15,6 +15,7 @@ import {
   type HowItWorksStepItem,
   landingContent,
 } from "@/content/landing";
+import { getAndroidAppUrl, getIosAppUrl } from "@/lib/app-links";
 import { cardHoverMotion } from "@/lib/motion";
 import { tokens } from "@/lib/tokens";
 
@@ -508,7 +509,7 @@ export function ArtisanHeroSection() {
               variant="secondary"
               size="lg"
               leadingIcon="apple"
-              href="#how-it-works"
+              href={getIosAppUrl("#how-it-works")}
             >
               {hero.primaryCta}
             </CtaButton>
@@ -516,7 +517,7 @@ export function ArtisanHeroSection() {
               variant="primary"
               size="lg"
               leadingIcon="play"
-              href="#how-it-works"
+              href={getAndroidAppUrl("#how-it-works")}
             >
               {hero.secondaryCta}
             </CtaButton>

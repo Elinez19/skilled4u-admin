@@ -22,17 +22,20 @@ export interface UsePaymentsEscrowReturn {
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
   handleReleaseEscrow: (paymentId: string) => Promise<PaymentActionResult>;
-  updateEscrowStateLocal: (
+  updateEscrowState: (
     paymentId: string,
-    nextEscrow: EscrowStateOption
-  ) => void;
-  deletePayment: (paymentId: string, onDeleted?: () => void) => void;
+    nextEscrow: Exclude<EscrowStateOption, "released">
+  ) => Promise<PaymentActionResult>;
+  deletePayment: (
+    paymentId: string,
+    onDeleted?: () => void
+  ) => Promise<PaymentActionResult>;
   recordBookingDeposit: (
     values: RecordDepositValues
   ) => Promise<PaymentActionResult>;
   savePayment: (formData: PaymentFormData) => Promise<boolean>;
   batchRelease: (selectedIds: string[]) => Promise<PaymentActionResult>;
-  batchDelete: (selectedIds: string[]) => void;
+  batchDelete: (selectedIds: string[]) => Promise<PaymentActionResult>;
   totalVolume: number;
   heldVolume: number;
   releasedVolume: number;
@@ -148,38 +151,62 @@ export function usePaymentsEscrow(
     [router]
   );
 
-  const updateEscrowStateLocal = useCallback(
-    (paymentId: string, nextEscrow: EscrowStateOption) => {
-      setItems((prev) =>
-        prev.map((p) =>
-          p.id === paymentId
-            ? {
-                ...p,
-                escrowStatus: nextEscrow,
-                status:
-                  nextEscrow === "released"
-                    ? "settled"
-                    : nextEscrow === "held"
-                      ? "escrowed"
-                      : nextEscrow === "refunded"
-                        ? "refunded"
-                        : "initialized",
-              }
-            : p
-        )
-      );
-      notifySaved(`Escrow state updated to ${nextEscrow}`);
+  const updateEscrowState = useCallback(
+    async (
+      paymentId: string,
+      nextEscrow: Exclude<EscrowStateOption, "released">
+    ): Promise<PaymentActionResult> => {
+      try {
+        const res = await fetch("/api/v1/payments", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: paymentId, escrowStatus: nextEscrow }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = json?.error || "Failed to update escrow state";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
+        }
+        setItems((prev) => prev.map((p) => (p.id === paymentId ? json.data : p)));
+        router.refresh();
+        const msg = `Escrow state updated to ${nextEscrow}`;
+        notifySaved(msg);
+        return { ok: true, message: msg };
+      } catch {
+        return { ok: false, message: "Network error updating escrow state" };
+      }
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   const deletePayment = useCallback(
-    (paymentId: string, onDeleted?: () => void) => {
-      setItems((prev) => prev.filter((p) => p.id !== paymentId));
-      onDeleted?.();
-      notifySaved("Transaction record removed");
+    async (
+      paymentId: string,
+      onDeleted?: () => void
+    ): Promise<PaymentActionResult> => {
+      try {
+        const res = await fetch(
+          `/api/v1/payments?id=${encodeURIComponent(paymentId)}`,
+          { method: "DELETE" }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = json?.error || "Failed to delete payment record";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
+        }
+        setItems((prev) => prev.filter((p) => p.id !== paymentId));
+        onDeleted?.();
+        router.refresh();
+        const msg = "Transaction record removed";
+        notifySaved(msg);
+        return { ok: true, message: msg };
+      } catch {
+        return { ok: false, message: "Network error removing transaction" };
+      }
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   const savePayment = useCallback(
@@ -187,35 +214,32 @@ export function usePaymentsEscrow(
       setSaving(true);
       try {
         const gross = Number(formData.amount) || 0;
-        const platformFee = Math.round(gross * 0.1);
-        const artisanPayout = gross - platformFee;
 
         if (formData.editingId) {
+          const res = await fetch("/api/v1/payments", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: formData.editingId,
+              clientName: formData.clientName,
+              clientEmail: formData.clientEmail,
+              artisanName: formData.artisanName,
+              amount: gross,
+              paymentMethod: formData.paymentMethod,
+              ...(formData.escrowStatus !== "released"
+                ? { escrowStatus: formData.escrowStatus }
+                : {}),
+            }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            notifySaved(`Error: ${json?.error || "Failed to update payment"}`);
+            return false;
+          }
           setItems((prev) =>
-            prev.map((p) =>
-              p.id === formData.editingId
-                ? {
-                    ...p,
-                    clientName: formData.clientName,
-                    clientEmail: formData.clientEmail,
-                    artisanName: formData.artisanName,
-                    amount: gross,
-                    artisanPayout,
-                    platformFee,
-                    paymentMethod: formData.paymentMethod,
-                    escrowStatus: formData.escrowStatus,
-                    status:
-                      formData.escrowStatus === "released"
-                        ? "settled"
-                        : formData.escrowStatus === "held"
-                          ? "escrowed"
-                          : formData.escrowStatus === "refunded"
-                            ? "refunded"
-                            : "initialized",
-                  }
-                : p
-            )
+            prev.map((p) => (p.id === formData.editingId ? json.data : p))
           );
+          router.refresh();
           notifySaved(
             `Updated transaction ${formData.editingRef || formData.editingId}`
           );
@@ -250,7 +274,7 @@ export function usePaymentsEscrow(
           return true;
         }
       } catch {
-        notifySaved("Error: Network error while initializing payment");
+        notifySaved("Error: Network error while saving payment");
         return false;
       } finally {
         setSaving(false);
@@ -299,12 +323,32 @@ export function usePaymentsEscrow(
   );
 
   const batchDelete = useCallback(
-    (selectedIds: string[]) => {
-      const count = selectedIds.length;
-      setItems((prev) => prev.filter((p) => !selectedIds.includes(p.id)));
-      notifySaved(`Removed ${count} payment record(s)`);
+    async (selectedIds: string[]): Promise<PaymentActionResult> => {
+      if (selectedIds.length === 0) {
+        return { ok: false, message: "No payments selected" };
+      }
+      try {
+        const res = await fetch(
+          `/api/v1/payments?ids=${encodeURIComponent(selectedIds.join(","))}`,
+          { method: "DELETE" }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = json?.error || "Failed to delete selected records";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
+        }
+        const removed = new Set<string>(json.deletedIds || selectedIds);
+        setItems((prev) => prev.filter((p) => !removed.has(p.id)));
+        router.refresh();
+        const msg = `Removed ${removed.size} payment record(s)`;
+        notifySaved(msg);
+        return { ok: true, message: msg };
+      } catch {
+        return { ok: false, message: "Network error deleting selected records" };
+      }
     },
-    [notifySaved]
+    [notifySaved, router]
   );
 
   return {
@@ -315,7 +359,7 @@ export function usePaymentsEscrow(
     savedBanner,
     notifySaved,
     handleReleaseEscrow,
-    updateEscrowStateLocal,
+    updateEscrowState,
     deletePayment,
     recordBookingDeposit,
     savePayment,
@@ -327,4 +371,3 @@ export function usePaymentsEscrow(
     totalFee,
   };
 }
-

@@ -48,7 +48,7 @@ export function PaymentsEscrowWorkspace({
     releasingId,
     saving,
     handleReleaseEscrow,
-    updateEscrowStateLocal,
+    updateEscrowState,
     deletePayment,
     recordBookingDeposit,
     batchRelease,
@@ -306,18 +306,29 @@ export function PaymentsEscrowWorkspace({
                     }
                     clearSelection();
                   }}
-                  onBatchDelete={() => {
+                  onBatchDelete={async () => {
                     const ids = [...selectedIds];
-                    batchDelete(ids);
-                    toast.info("Records Removed", `Removed ${ids.length} record(s).`);
-                    clearSelection();
+                    const result = await batchDelete(ids);
+                    if (result.ok) {
+                      toast.info("Records Removed", result.message);
+                      clearSelection();
+                    } else {
+                      toast.error("Delete Blocked", result.message);
+                    }
                   }}
                   onAddNewPayment={() => setRecordModalOpen(true)}
                   onViewPayment={(pay) => setViewingPayment(pay)}
                   onRequestRelease={(pay) => setConfirmRelease(pay)}
-                  onMarkRefunded={(pay) => {
-                    updateEscrowStateLocal(pay.id, "refunded");
-                    toast.info("Marked Refunded", `${pay.reference} updated to refunded.`);
+                  onMarkRefunded={async (pay) => {
+                    const result = await updateEscrowState(pay.id, "refunded");
+                    if (result.ok) {
+                      toast.info(
+                        "Marked Refunded",
+                        `${pay.reference} updated to refunded.`
+                      );
+                    } else {
+                      toast.error("Update Failed", result.message);
+                    }
                   }}
                   onDeletePayment={(pay) => setConfirmDelete(pay)}
                 />
@@ -426,15 +437,19 @@ export function PaymentsEscrowWorkspace({
         }}
         eyebrow="Remove Transaction"
         title={`Remove ${confirmDelete?.reference}?`}
-        description="This removes the transaction from the current view."
+        description="Permanently deletes unpaid or failed transaction records from NeonDB. Funded/settled escrow records are protected."
         confirmLabel="Remove Record"
         variant="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmDelete) return;
           const target = confirmDelete;
-          deletePayment(target.id);
-          toast.info("Record Removed", `${target.reference} removed.`);
-          setConfirmDelete(null);
+          const result = await deletePayment(target.id);
+          if (result.ok) {
+            toast.info("Record Removed", `${target.reference} deleted.`);
+            setConfirmDelete(null);
+          } else {
+            toast.error("Delete Blocked", result.message);
+          }
         }}
       />
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -10,14 +11,12 @@ import {
   Scale,
   Star,
 } from "lucide-react";
-import { INITIAL_DISPUTES } from "@/components/admin/disputes/constants";
 import { DisputesTable } from "@/components/admin/disputes/disputes-table";
 import type {
   DisputeFilter,
   DisputeItem,
   DisputeStatus,
 } from "@/components/admin/disputes/types";
-import { INITIAL_REVIEWS } from "@/components/admin/reviews/constants";
 import { ReviewsTable } from "@/components/admin/reviews/reviews-table";
 import type {
   ReviewFilter,
@@ -43,7 +42,6 @@ import { useAdminToast } from "@/components/admin/ui/admin-toast";
 import { CtaButton } from "@/components/landing/ui/cta-button";
 import { motionTokens } from "@/lib/motion";
 import { formatCurrency } from "@/lib/utils";
-import { INITIAL_TICKETS } from "./constants";
 import {
   DisputeFormModal,
   ReviewFormModal,
@@ -80,29 +78,27 @@ type SupportDeleteTarget =
 
 /**
  * Unified Support Hub: Helpdesk Tickets, Job Disputes & Customer Reviews
- * Follows the 3-layer progressive disclosure pattern across all 3 support queues.
+ * All mutations persist directly to NeonDB via /api/v1/support/tickets, /api/v1/disputes, and /api/v1/reviews.
  */
 export function SupportWorkspace({
-  initialTickets = INITIAL_TICKETS,
-  initialDisputes = INITIAL_DISPUTES,
-  initialReviews,
+  initialTickets = [],
+  initialDisputes = [],
+  initialReviews = [],
   bookings = [],
   cityOptions = [],
   artisanNames = [],
   serviceTitles = [],
   initialView = null,
 }: SupportWorkspaceProps) {
+  const router = useRouter();
   const toast = useAdminToast();
   const tableSectionRef = React.useRef<HTMLDivElement | null>(null);
 
   const [tickets, setTickets] = React.useState<SupportTicket[]>(initialTickets);
   const [disputes, setDisputes] =
     React.useState<DisputeItem[]>(initialDisputes);
-  const [reviews, setReviews] = React.useState<ReviewRecord[]>(
-    initialReviews && initialReviews.length > 0
-      ? initialReviews
-      : INITIAL_REVIEWS
-  );
+  const [reviews, setReviews] = React.useState<ReviewRecord[]>(initialReviews);
+  const [saving, setSaving] = React.useState(false);
 
   // Layer 2: Progressive Disclosure
   const [activeView, setActiveView] =
@@ -299,6 +295,342 @@ export function SupportWorkspace({
 
   const clearSelection = React.useCallback(() => setSelectedIds([]), []);
 
+  // -------------------- Persisted Ticket Handlers --------------------
+  const handleSaveTicket = async (
+    data: Omit<SupportTicket, "id" | "ticketCode" | "updatedAt">,
+    editingId: string | null
+  ): Promise<boolean> => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/support/tickets", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingId ? { id: editingId, ...data } : data),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Ticket Save Failed", json?.error || "Could not save ticket.");
+        return false;
+      }
+      if (editingId) {
+        setTickets((prev) =>
+          prev.map((t) => (t.id === editingId ? json.data : t))
+        );
+        toast.success("Ticket Updated", "Support ticket saved to NeonDB.");
+      } else {
+        setTickets((prev) => [json.data, ...prev]);
+        toast.success("Ticket Logged", `Created ${json.data.ticketCode}.`);
+      }
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not save support ticket.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateTicketStatus = async (
+    id: string,
+    nextStatus: TicketStatus
+  ) => {
+    try {
+      const res = await fetch("/api/v1/support/tickets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: nextStatus }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Update Failed", json?.error || "Could not update ticket.");
+        return;
+      }
+      setTickets((prev) => prev.map((t) => (t.id === id ? json.data : t)));
+      router.refresh();
+      toast.success(
+        "Ticket Updated",
+        `Status set to ${nextStatus.replace("_", " ")}.`
+      );
+    } catch {
+      toast.error("Network Error", "Could not update ticket status.");
+    }
+  };
+
+  const handleBatchResolveTickets = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const res = await fetch("/api/v1/support/tickets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, status: "completed" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Batch Resolve Failed", json?.error || "Could not resolve tickets.");
+        return;
+      }
+      const updatedMap = new Map<string, SupportTicket>(
+        (json.data || []).map((t: SupportTicket) => [t.id, t])
+      );
+      setTickets((prev) => prev.map((t) => updatedMap.get(t.id) ?? t));
+      router.refresh();
+      toast.success("Tickets Resolved", `Resolved ${ids.length} ticket(s).`);
+      clearSelection();
+    } catch {
+      toast.error("Network Error", "Could not resolve selected tickets.");
+    }
+  };
+
+  const handleDeleteTickets = async (ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return false;
+    try {
+      const query =
+        ids.length === 1
+          ? `id=${encodeURIComponent(ids[0])}`
+          : `ids=${encodeURIComponent(ids.join(","))}`;
+      const res = await fetch(`/api/v1/support/tickets?${query}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Delete Failed", json?.error || "Could not delete ticket(s).");
+        return false;
+      }
+      const removeSet = new Set<string>(json.deletedIds || ids);
+      setTickets((prev) => prev.filter((t) => !removeSet.has(t.id)));
+      router.refresh();
+      toast.info("Tickets Removed", `Removed ${removeSet.size} ticket(s).`);
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not delete ticket(s).");
+      return false;
+    }
+  };
+
+  // -------------------- Persisted Dispute Handlers --------------------
+  const handleSaveDispute = async (
+    data: Omit<DisputeItem, "id" | "caseCode" | "createdAt">,
+    editingId: string | null
+  ): Promise<boolean> => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/disputes", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingId ? { id: editingId, ...data } : data),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Dispute Save Failed", json?.error || "Could not save dispute.");
+        return false;
+      }
+      if (editingId) {
+        setDisputes((prev) =>
+          prev.map((d) => (d.id === editingId ? json.data : d))
+        );
+        toast.success("Case Updated", "Dispute case saved to NeonDB.");
+      } else {
+        setDisputes((prev) => [json.data, ...prev]);
+        toast.success("Dispute Opened", `Opened case ${json.data.caseCode}.`);
+      }
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not save dispute case.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateDisputeStatus = async (
+    id: string,
+    nextStatus: DisputeStatus
+  ) => {
+    try {
+      const res = await fetch("/api/v1/disputes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: nextStatus }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Update Failed", json?.error || "Could not update dispute.");
+        return;
+      }
+      setDisputes((prev) => prev.map((d) => (d.id === id ? json.data : d)));
+      router.refresh();
+      toast.success("Case Updated", `Case status set to ${nextStatus}.`);
+    } catch {
+      toast.error("Network Error", "Could not update dispute status.");
+    }
+  };
+
+  const handleBatchResolveDisputes = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const res = await fetch("/api/v1/disputes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, status: "resolved" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Batch Resolve Failed", json?.error || "Could not resolve cases.");
+        return;
+      }
+      const updatedMap = new Map<string, DisputeItem>(
+        (json.data || []).map((d: DisputeItem) => [d.id, d])
+      );
+      setDisputes((prev) => prev.map((d) => updatedMap.get(d.id) ?? d));
+      router.refresh();
+      toast.success("Disputes Resolved", `Resolved ${ids.length} case(s).`);
+      clearSelection();
+    } catch {
+      toast.error("Network Error", "Could not resolve selected disputes.");
+    }
+  };
+
+  const handleDeleteDisputes = async (ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return false;
+    try {
+      const query =
+        ids.length === 1
+          ? `id=${encodeURIComponent(ids[0])}`
+          : `ids=${encodeURIComponent(ids.join(","))}`;
+      const res = await fetch(`/api/v1/disputes?${query}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Delete Failed", json?.error || "Could not delete case(s).");
+        return false;
+      }
+      const removeSet = new Set<string>(json.deletedIds || ids);
+      setDisputes((prev) => prev.filter((d) => !removeSet.has(d.id)));
+      router.refresh();
+      toast.info("Cases Removed", `Removed ${removeSet.size} dispute(s).`);
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not delete dispute(s).");
+      return false;
+    }
+  };
+
+  // -------------------- Persisted Review Handlers --------------------
+  const handleSaveReview = async (
+    data: Omit<ReviewRecord, "id" | "createdAt">,
+    editingId: string | null
+  ): Promise<boolean> => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/reviews", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingId ? { id: editingId, ...data } : data),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Review Save Failed", json?.error || "Could not save review.");
+        return false;
+      }
+      if (editingId) {
+        setReviews((prev) =>
+          prev.map((r) => (r.id === editingId ? json.data : r))
+        );
+        toast.success("Review Updated", "Customer review saved to NeonDB.");
+      } else {
+        setReviews((prev) => [json.data, ...prev]);
+        toast.success("Review Added", `Added review by ${json.data.clientName}.`);
+      }
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not save customer review.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateReviewStatus = async (
+    id: string,
+    nextStatus: ReviewModerationStatus
+  ) => {
+    try {
+      const res = await fetch("/api/v1/reviews", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: nextStatus }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Update Failed", json?.error || "Could not update review.");
+        return;
+      }
+      setReviews((prev) => prev.map((r) => (r.id === id ? json.data : r)));
+      router.refresh();
+      toast.success("Review Updated", `Review marked ${nextStatus}.`);
+    } catch {
+      toast.error("Network Error", "Could not update review status.");
+    }
+  };
+
+  const handleBatchVerifyReviews = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      const res = await fetch("/api/v1/reviews", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, status: "verified" }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Batch Verify Failed", json?.error || "Could not verify reviews.");
+        return;
+      }
+      const updatedMap = new Map<string, ReviewRecord>(
+        (json.data || []).map((r: ReviewRecord) => [r.id, r])
+      );
+      setReviews((prev) => prev.map((r) => updatedMap.get(r.id) ?? r));
+      router.refresh();
+      toast.success("Reviews Verified", `Verified ${ids.length} review(s).`);
+      clearSelection();
+    } catch {
+      toast.error("Network Error", "Could not verify selected reviews.");
+    }
+  };
+
+  const handleDeleteReviews = async (ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return false;
+    try {
+      const query =
+        ids.length === 1
+          ? `id=${encodeURIComponent(ids[0])}`
+          : `ids=${encodeURIComponent(ids.join(","))}`;
+      const res = await fetch(`/api/v1/reviews?${query}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Delete Failed", json?.error || "Could not delete review(s).");
+        return false;
+      }
+      const removeSet = new Set<string>(json.deletedIds || ids);
+      setReviews((prev) => prev.filter((r) => !removeSet.has(r.id)));
+      router.refresh();
+      toast.info("Reviews Removed", `Removed ${removeSet.size} review(s).`);
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not delete review(s).");
+      return false;
+    }
+  };
+
   return (
     <div className="space-y-3 sm:space-y-4">
       <AdminHeroBanner
@@ -407,7 +739,7 @@ export function SupportWorkspace({
                     Select a queue above to inspect or resolve items
                   </p>
                   <p className="text-xs font-medium text-ink-secondary">
-                    Tickets, Disputes, and Reviews stay neatly tucked away until you open the queue you want to work on.
+                    Tickets, Disputes, and Reviews are synced directly with NeonDB.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -518,25 +850,10 @@ export function SupportWorkspace({
                     onToggleSelectAll={toggleSelectAllVisible}
                     onToggleSelectOne={toggleSelectOne}
                     onClearSelection={clearSelection}
-                    onResolveSelected={() => {
-                      const count = selectedIds.length;
-                      setTickets((prev) =>
-                        prev.map((t) =>
-                          selectedIds.includes(t.id)
-                            ? { ...t, status: "completed", updatedAt: "Just now" }
-                            : t
-                        )
-                      );
-                      toast.success("Tickets Resolved", `Resolved ${count} ticket(s).`);
-                      clearSelection();
-                    }}
-                    onDeleteSelected={() => {
-                      const count = selectedIds.length;
-                      setTickets((prev) =>
-                        prev.filter((t) => !selectedIds.includes(t.id))
-                      );
-                      toast.info("Tickets Removed", `Removed ${count} ticket(s).`);
-                      clearSelection();
+                    onResolveSelected={handleBatchResolveTickets}
+                    onDeleteSelected={async () => {
+                      const ok = await handleDeleteTickets([...selectedIds]);
+                      if (ok) clearSelection();
                     }}
                     onOpenCreate={() => {
                       setEditingTicket(null);
@@ -549,16 +866,7 @@ export function SupportWorkspace({
                       setEditingTicket(tk);
                       setTicketModalOpen(true);
                     }}
-                    onUpdateStatus={(id, nextStatus: TicketStatus) => {
-                      setTickets((prev) =>
-                        prev.map((t) =>
-                          t.id === id
-                            ? { ...t, status: nextStatus, updatedAt: "Just now" }
-                            : t
-                        )
-                      );
-                      toast.success("Ticket Updated", `Status set to ${nextStatus.replace("_", " ")}.`);
-                    }}
+                    onUpdateStatus={handleUpdateTicketStatus}
                     onDelete={(tk) =>
                       setConfirmDelete({
                         kind: "ticket",
@@ -576,25 +884,10 @@ export function SupportWorkspace({
                     onToggleSelectAll={toggleSelectAllVisible}
                     onToggleSelectOne={toggleSelectOne}
                     onClearSelection={clearSelection}
-                    onResolveSelected={() => {
-                      const count = selectedIds.length;
-                      setDisputes((prev) =>
-                        prev.map((d) =>
-                          selectedIds.includes(d.id)
-                            ? { ...d, status: "resolved" }
-                            : d
-                        )
-                      );
-                      toast.success("Disputes Resolved", `Resolved ${count} case(s).`);
-                      clearSelection();
-                    }}
-                    onDeleteSelected={() => {
-                      const count = selectedIds.length;
-                      setDisputes((prev) =>
-                        prev.filter((d) => !selectedIds.includes(d.id))
-                      );
-                      toast.info("Cases Removed", `Removed ${count} dispute(s).`);
-                      clearSelection();
+                    onResolveSelected={handleBatchResolveDisputes}
+                    onDeleteSelected={async () => {
+                      const ok = await handleDeleteDisputes([...selectedIds]);
+                      if (ok) clearSelection();
                     }}
                     onOpenCreate={() => {
                       setEditingDispute(null);
@@ -607,14 +900,7 @@ export function SupportWorkspace({
                       setEditingDispute(item);
                       setDisputeModalOpen(true);
                     }}
-                    onUpdateStatus={(id, nextStatus: DisputeStatus) => {
-                      setDisputes((prev) =>
-                        prev.map((d) =>
-                          d.id === id ? { ...d, status: nextStatus } : d
-                        )
-                      );
-                      toast.success("Case Updated", `Case status set to ${nextStatus}.`);
-                    }}
+                    onUpdateStatus={handleUpdateDisputeStatus}
                     onDelete={(item) =>
                       setConfirmDelete({
                         kind: "dispute",
@@ -632,25 +918,10 @@ export function SupportWorkspace({
                     onToggleSelectAll={toggleSelectAllVisible}
                     onToggleSelectOne={toggleSelectOne}
                     onClearSelection={clearSelection}
-                    onVerifySelected={() => {
-                      const count = selectedIds.length;
-                      setReviews((prev) =>
-                        prev.map((r) =>
-                          selectedIds.includes(r.id)
-                            ? { ...r, status: "verified" }
-                            : r
-                        )
-                      );
-                      toast.success("Reviews Verified", `Verified ${count} review(s).`);
-                      clearSelection();
-                    }}
-                    onDeleteSelected={() => {
-                      const count = selectedIds.length;
-                      setReviews((prev) =>
-                        prev.filter((r) => !selectedIds.includes(r.id))
-                      );
-                      toast.info("Reviews Removed", `Removed ${count} review(s).`);
-                      clearSelection();
+                    onVerifySelected={handleBatchVerifyReviews}
+                    onDeleteSelected={async () => {
+                      const ok = await handleDeleteReviews([...selectedIds]);
+                      if (ok) clearSelection();
                     }}
                     onOpenCreate={() => {
                       setEditingReview(null);
@@ -663,14 +934,7 @@ export function SupportWorkspace({
                       setEditingReview(rev);
                       setReviewModalOpen(true);
                     }}
-                    onUpdateStatus={(id, nextStatus: ReviewModerationStatus) => {
-                      setReviews((prev) =>
-                        prev.map((r) =>
-                          r.id === id ? { ...r, status: nextStatus } : r
-                        )
-                      );
-                      toast.success("Review Updated", `Review marked ${nextStatus}.`);
-                    }}
+                    onUpdateStatus={handleUpdateReviewStatus}
                     onDelete={(rev) =>
                       setConfirmDelete({
                         kind: "review",
@@ -692,28 +956,8 @@ export function SupportWorkspace({
         onOpenChange={setTicketModalOpen}
         editing={editingTicket}
         cityOptions={cityOptions}
-        onSave={(data, editingId) => {
-          if (editingId) {
-            setTickets((prev) =>
-              prev.map((t) =>
-                t.id === editingId
-                  ? { ...t, ...data, updatedAt: "Just now" }
-                  : t
-              )
-            );
-            toast.success("Ticket Updated", "Support ticket saved.");
-          } else {
-            const num = 510 + tickets.length;
-            const created: SupportTicket = {
-              id: `tk_${num}_${Date.now()}`,
-              ticketCode: `SUP-${num}`,
-              ...data,
-              updatedAt: "Just now",
-            };
-            setTickets((prev) => [created, ...prev]);
-            toast.success("Ticket Logged", `Created ${created.ticketCode}.`);
-          }
-        }}
+        saving={saving}
+        onSave={handleSaveTicket}
       />
 
       <DisputeFormModal
@@ -721,24 +965,8 @@ export function SupportWorkspace({
         onOpenChange={setDisputeModalOpen}
         editing={editingDispute}
         bookings={bookings}
-        onSave={(data, editingId) => {
-          if (editingId) {
-            setDisputes((prev) =>
-              prev.map((d) => (d.id === editingId ? { ...d, ...data } : d))
-            );
-            toast.success("Case Updated", "Dispute case saved.");
-          } else {
-            const num = 9042 + disputes.length;
-            const created: DisputeItem = {
-              id: `dsp_${num}_${Date.now()}`,
-              caseCode: `DSP-${num}`,
-              ...data,
-              createdAt: "Just now",
-            };
-            setDisputes((prev) => [created, ...prev]);
-            toast.success("Dispute Opened", `Opened case ${created.caseCode}.`);
-          }
-        }}
+        saving={saving}
+        onSave={handleSaveDispute}
       />
 
       <ReviewFormModal
@@ -747,22 +975,8 @@ export function SupportWorkspace({
         editing={editingReview}
         artisanNames={artisanNames}
         serviceTitles={serviceTitles}
-        onSave={(data, editingId) => {
-          if (editingId) {
-            setReviews((prev) =>
-              prev.map((r) => (r.id === editingId ? { ...r, ...data } : r))
-            );
-            toast.success("Review Updated", "Customer review saved.");
-          } else {
-            const created: ReviewRecord = {
-              id: `rev_${Date.now()}`,
-              ...data,
-              createdAt: "Just now",
-            };
-            setReviews((prev) => [created, ...prev]);
-            toast.success("Review Added", `Added review by ${data.clientName}.`);
-          }
-        }}
+        saving={saving}
+        onSave={handleSaveReview}
       />
 
       {/* Detail Inspection Modal */}
@@ -880,20 +1094,20 @@ export function SupportWorkspace({
         }}
         eyebrow="Remove Record"
         title={`Delete ${confirmDelete?.label}?`}
-        description="This removes the record from the active queue."
+        description="This permanently removes the record from NeonDB."
         confirmLabel="Delete"
         variant="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmDelete) return;
+          let ok = false;
           if (confirmDelete.kind === "ticket") {
-            setTickets((prev) => prev.filter((t) => t.id !== confirmDelete.id));
+            ok = await handleDeleteTickets([confirmDelete.id]);
           } else if (confirmDelete.kind === "dispute") {
-            setDisputes((prev) => prev.filter((d) => d.id !== confirmDelete.id));
+            ok = await handleDeleteDisputes([confirmDelete.id]);
           } else {
-            setReviews((prev) => prev.filter((r) => r.id !== confirmDelete.id));
+            ok = await handleDeleteReviews([confirmDelete.id]);
           }
-          toast.info("Removed", `${confirmDelete.label} deleted.`);
-          setConfirmDelete(null);
+          if (ok) setConfirmDelete(null);
         }}
       />
     </div>

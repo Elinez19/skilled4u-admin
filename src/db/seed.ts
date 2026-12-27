@@ -1,11 +1,8 @@
 import * as dotenv from "dotenv";
 dotenv.config({ path: ".env.local" });
+dotenv.config();
 
 import { eq } from "drizzle-orm";
-import { db } from "./index";
-import { categories, artisans, user as userTable } from "./schema";
-import { auth } from "../lib/auth";
-import { decryptNin, prepareNinStorage } from "../lib/kyc-crypto";
 
 async function ensureAuthUser({
   name,
@@ -34,6 +31,9 @@ async function ensureAuthUser({
   adminPermissions?: string;
   adminScope?: "super_admin" | "kyc_moderator" | "dispatch_support";
 }): Promise<string> {
+  const { db } = await import("./index");
+  const { user: userTable } = await import("./schema");
+  const { auth } = await import("../lib/auth");
   const normalizedEmail = email.trim().toLowerCase();
   const [existing] = await db
     .select()
@@ -102,6 +102,17 @@ async function ensureAuthUser({
 }
 
 async function seed() {
+  const { db } = await import("./index");
+  const {
+    categories,
+    artisans,
+    disputes,
+    platformSettings,
+    supportTickets,
+  } = await import("./schema");
+  const { DEFAULT_PLATFORM_SETTINGS } = await import("../lib/settings-service");
+  const { decryptNin, prepareNinStorage } = await import("../lib/kyc-crypto");
+
   console.log("Seeding Neon PostgreSQL database for Skilled4U (Users, Admins, Customers & Artisans)...");
 
   // 1. Seed Categories
@@ -359,7 +370,89 @@ async function seed() {
       .where(eq(artisans.id, art.id));
   }
 
-  console.log("Seed completed successfully! All Admins, Customers, and Artisans are stored in NeonDB.");
+  // 5. Seed default Platform Settings, Support Tickets & Disputes (idempotent)
+  await db
+    .insert(platformSettings)
+    .values(DEFAULT_PLATFORM_SETTINGS)
+    .onConflictDoNothing({ target: platformSettings.keyCode });
+
+  await db
+    .insert(supportTickets)
+    .values([
+      {
+        id: "tkt_seed_1",
+        ticketCode: "SUP-4102",
+        requesterName: "Emeka Okafor",
+        requesterRole: "Artisan Pro",
+        subject: "Update NUBAN Settlement Bank Account to Zenith Bank",
+        city: "Lagos",
+        priority: "High",
+        status: "pending",
+      },
+      {
+        id: "tkt_seed_2",
+        ticketCode: "SUP-4098",
+        requesterName: "Amina Bello",
+        requesterRole: "Client",
+        subject: "Reschedule A.C Gas Refill Dispatch Window in Wuse II",
+        city: "Abuja",
+        priority: "Normal",
+        status: "in_progress",
+      },
+      {
+        id: "tkt_seed_3",
+        ticketCode: "SUP-4085",
+        requesterName: "Toluwalase Adeyemi",
+        requesterRole: "Client",
+        subject:
+          "Payment Receipt & Escrow Release Confirmation for Booking #S4U-8710",
+        city: "Lagos",
+        priority: "Normal",
+        status: "completed",
+      },
+    ])
+    .onConflictDoNothing({ target: supportTickets.ticketCode });
+
+  await db
+    .insert(disputes)
+    .values([
+      {
+        id: "dsp_seed_1",
+        caseCode: "DSP-9041",
+        bookingCode: "S4U-8821",
+        clientName: "Chidinma Nwosu",
+        artisanName: "Emeka Okafor",
+        serviceTitle: "Pumping Machine & Tank Valve Replacement",
+        escrowAmount: 28000,
+        reason: "Secondary pressure valve requires follow-up calibration.",
+        status: "disputed",
+      },
+      {
+        id: "dsp_seed_2",
+        caseCode: "DSP-9038",
+        bookingCode: "S4U-8794",
+        clientName: "Ibrahim Danjuma",
+        artisanName: "Musa Abdullahi",
+        serviceTitle: "Split A.C Compressor & Gas Refill",
+        escrowAmount: 35000,
+        reason: "Client requested cooling inspection before 90% release.",
+        status: "held",
+      },
+      {
+        id: "dsp_seed_3",
+        caseCode: "DSP-9019",
+        bookingCode: "S4U-8710",
+        clientName: "Toluwalase Adeyemi",
+        artisanName: "Segun Adebayo",
+        serviceTitle: "Custom Wardrobe & Door Hinge Alignment",
+        escrowAmount: 42000,
+        reason: "Resolved after on-site carpentry touch-up sign-off.",
+        status: "resolved",
+      },
+    ])
+    .onConflictDoNothing({ target: disputes.caseCode });
+
+  console.log("Seed completed successfully! All Admins, Customers, Artisans, Settings, Tickets & Disputes are stored in NeonDB.");
 }
 
 if (

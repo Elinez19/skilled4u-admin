@@ -26,6 +26,7 @@ export const reviews = pgTable(
     comment: text("comment").notNull(),
     serviceTitle: text("service_title").notNull(),
     isVerified: boolean("is_verified").notNull().default(true),
+    status: text("status").notNull().default("verified"), // "verified" | "pending" | "rejected"
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [

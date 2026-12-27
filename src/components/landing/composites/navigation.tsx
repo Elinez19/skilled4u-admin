@@ -10,6 +10,7 @@ import {
   type NavigationLinkItem,
 } from "@/components/landing/composites/mobile-navigation-menu";
 import { CtaButton } from "@/components/landing/ui/cta-button";
+import { getAndroidAppUrl, getIosAppUrl } from "@/lib/app-links";
 import { landingContent } from "@/content/landing";
 import { useLandingNav } from "@/hooks/landing/use-landing-nav";
 
@@ -92,7 +93,7 @@ function DesktopNavigationCtas({
         variant="secondary"
         size="md"
         leadingIcon="apple"
-        href="/#download"
+        href={getIosAppUrl("/#download")}
       >
         {secondaryCta}
       </CtaButton>
@@ -100,7 +101,7 @@ function DesktopNavigationCtas({
         variant="primary"
         size="md"
         leadingIcon="play"
-        href="/#download"
+        href={getAndroidAppUrl("/#download")}
       >
         {primaryCta}
       </CtaButton>

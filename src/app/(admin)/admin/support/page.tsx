@@ -1,13 +1,31 @@
 import { Suspense } from "react";
 import { asc, desc } from "drizzle-orm";
-import type { ReviewRecord } from "@/components/admin/reviews/types";
+import type { DisputeItem, DisputeStatus } from "@/components/admin/disputes/types";
+import type {
+  ReviewModerationStatus,
+  ReviewRecord,
+} from "@/components/admin/reviews/types";
+import type {
+  RequesterRole,
+  SupportTicket,
+  TicketPriority,
+  TicketStatus,
+} from "@/components/admin/support/types";
 import {
   SupportWorkspace,
   type SupportHubView,
 } from "@/components/admin/support/support-workspace";
 import { AdminLoadingState } from "@/components/admin/ui/admin-loading-state";
 import { db } from "@/db";
-import { artisans, bookings, categories, reviews, user } from "@/db/schema";
+import {
+  artisans,
+  bookings,
+  categories,
+  disputes,
+  reviews,
+  supportTickets,
+  user,
+} from "@/db/schema";
 
 interface SearchParamsInput {
   view?: string | string[];
@@ -21,6 +39,17 @@ function parseInitialView(raw?: string | string[]): SupportHubView {
   return null;
 }
 
+function formatDate(date: Date | string | null | undefined): string {
+  if (!date) return "";
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+  });
+}
+
 async function SupportLoader({
   searchParams,
 }: {
@@ -32,6 +61,8 @@ async function SupportLoader({
     artisanRows,
     categoryRows,
     userRows,
+    ticketRows,
+    disputeRows,
     reviewRows,
   ] = await Promise.all([
     searchParams,
@@ -59,27 +90,75 @@ async function SupportLoader({
       .from(categories)
       .orderBy(asc(categories.title)),
     db.select({ city: user.city }).from(user),
+    db
+      .select()
+      .from(supportTickets)
+      .orderBy(desc(supportTickets.updatedAt), desc(supportTickets.createdAt)),
+    db.select().from(disputes).orderBy(desc(disputes.createdAt)),
     db.select().from(reviews).orderBy(desc(reviews.createdAt)),
   ]);
 
   const artisanNameById = new Map(artisanRows.map((a) => [a.id, a.name]));
 
-  const dbReviews: ReviewRecord[] = reviewRows.map((r) => ({
-    id: r.id,
-    clientName: r.clientName,
-    artisanName: artisanNameById.get(r.artisanId) || "Skilled4U Artisan",
-    serviceTitle: r.serviceTitle,
-    rating: r.rating,
-    comment: r.comment,
-    status: r.isVerified ? "verified" : "pending",
-    createdAt: r.createdAt
-      ? new Date(r.createdAt).toLocaleDateString("en-US", {
-          month: "short",
-          day: "2-digit",
-          year: "numeric",
-        })
-      : "",
-  }));
+  const dbTickets: SupportTicket[] = ticketRows.map((t) => {
+    const requesterRole: RequesterRole =
+      t.requesterRole === "Artisan Pro" ? "Artisan Pro" : "Client";
+    const priority: TicketPriority = t.priority === "High" ? "High" : "Normal";
+    const status: TicketStatus =
+      t.status === "in_progress" || t.status === "completed"
+        ? t.status
+        : "pending";
+    return {
+      id: t.id,
+      ticketCode: t.ticketCode,
+      requesterName: t.requesterName,
+      requesterRole,
+      subject: t.subject,
+      city: t.city,
+      priority,
+      status,
+      updatedAt: formatDate(t.updatedAt),
+    };
+  });
+
+  const dbDisputes: DisputeItem[] = disputeRows.map((d) => {
+    const status: DisputeStatus =
+      d.status === "held" || d.status === "resolved" ? d.status : "disputed";
+    return {
+      id: d.id,
+      caseCode: d.caseCode,
+      bookingCode: d.bookingCode,
+      clientName: d.clientName,
+      artisanName: d.artisanName,
+      serviceTitle: d.serviceTitle,
+      escrowAmount: d.escrowAmount,
+      reason: d.reason,
+      status,
+      createdAt: formatDate(d.createdAt),
+    };
+  });
+
+  const dbReviews: ReviewRecord[] = reviewRows.map((r) => {
+    const status: ReviewModerationStatus =
+      r.status === "verified" ||
+      r.status === "pending" ||
+      r.status === "rejected"
+        ? r.status
+        : r.isVerified
+          ? "verified"
+          : "pending";
+
+    return {
+      id: r.id,
+      clientName: r.clientName,
+      artisanName: artisanNameById.get(r.artisanId) || "Skilled4U Artisan",
+      serviceTitle: r.serviceTitle,
+      rating: r.rating,
+      comment: r.comment,
+      status,
+      createdAt: formatDate(r.createdAt),
+    };
+  });
 
   const citySet = new Set<string>();
   for (const u of userRows) if (u.city?.trim()) citySet.add(u.city.trim());
@@ -87,7 +166,9 @@ async function SupportLoader({
 
   return (
     <SupportWorkspace
-      initialReviews={dbReviews.length > 0 ? dbReviews : undefined}
+      initialTickets={dbTickets}
+      initialDisputes={dbDisputes}
+      initialReviews={dbReviews}
       bookings={bookingRows}
       cityOptions={Array.from(citySet).sort((a, b) => a.localeCompare(b))}
       artisanNames={artisanRows.map((a) => a.name)}

@@ -9,6 +9,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${APP_URL}/artisans`, changeFrequency: "weekly", priority: 0.9 },
     { url: `${APP_URL}/blog`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${APP_URL}/faqs`, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${APP_URL}/terms`, changeFrequency: "monthly", priority: 0.5 },
+    { url: `${APP_URL}/privacy`, changeFrequency: "monthly", priority: 0.5 },
   ];
 
   const blogRoutes: MetadataRoute.Sitemap = landingContent.blogPage.items.map(

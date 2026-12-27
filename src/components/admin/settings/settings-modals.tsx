@@ -21,7 +21,8 @@ export interface CoreRulesModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   values: GlobalMarketplaceParameters;
-  onSave: (next: GlobalMarketplaceParameters) => void;
+  saving?: boolean;
+  onSave: (next: GlobalMarketplaceParameters) => Promise<boolean> | boolean | void;
 }
 
 export function CoreRulesModal(props: CoreRulesModalProps) {
@@ -33,6 +34,7 @@ function CoreRulesModalInner({
   open,
   onOpenChange,
   values,
+  saving = false,
   onSave,
 }: CoreRulesModalProps) {
   const [form, setForm] = React.useState<GlobalMarketplaceParameters>(values);
@@ -46,11 +48,14 @@ function CoreRulesModalInner({
       description="Configure the platform commission split, dispatch radius, dispute window, and support contact details."
       icon={<SlidersHorizontal className="h-5 w-5" />}
       submitLabel="Save Core Rules"
+      saving={saving}
       size="lg"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(form);
-        onOpenChange(false);
+        const ok = await onSave(form);
+        if (ok !== false) {
+          onOpenChange(false);
+        }
       }}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -123,6 +128,7 @@ export interface PolicyFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: PolicySettingItem | null;
+  saving?: boolean;
   onSave: (
     data: {
       title: string;
@@ -133,7 +139,7 @@ export interface PolicyFormModalProps {
       status: PolicyStatus;
     },
     editingId: string | null
-  ) => void;
+  ) => Promise<boolean> | boolean | void;
 }
 
 export function PolicyFormModal(props: PolicyFormModalProps) {
@@ -145,6 +151,7 @@ function PolicyFormModalInner({
   open,
   onOpenChange,
   editing,
+  saving = false,
   onSave,
 }: PolicyFormModalProps) {
   const [title, setTitle] = React.useState(editing?.title ?? "");
@@ -169,10 +176,11 @@ function PolicyFormModalInner({
       description="Define a single marketplace rule enforced across bookings, payouts, or KYC."
       icon={<ShieldCheck className="h-5 w-5" />}
       submitLabel={editing ? "Save Policy" : "Add Policy"}
+      saving={saving}
       size="lg"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(
+        const ok = await onSave(
           {
             title: title.trim(),
             keyCode:
@@ -188,7 +196,9 @@ function PolicyFormModalInner({
           },
           editing?.id ?? null
         );
-        onOpenChange(false);
+        if (ok !== false) {
+          onOpenChange(false);
+        }
       }}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

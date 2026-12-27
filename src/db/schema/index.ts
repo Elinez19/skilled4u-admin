@@ -6,5 +6,7 @@ export * from "./categories";
 export * from "./emails";
 export * from "./payments";
 export * from "./reviews";
+export * from "./settings";
+export * from "./support";
 
 

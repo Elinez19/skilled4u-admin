@@ -16,6 +16,7 @@ import { AnimatedText } from "@/components/motion/animated-text";
 import { Marquee } from "@/components/motion/marquee";
 import { Reveal, ScaleSlab, Stagger, StaggerItem } from "@/components/motion/reveal";
 import { type FaqItemData, landingContent } from "@/content/landing";
+import { getAndroidAppUrl, getIosAppUrl } from "@/lib/app-links";
 
 /**
  * Section 1: Hero Slab ("Broken Pipe or AC? Fixed in Minutes.")
@@ -89,7 +90,7 @@ export function HeroSection() {
               variant="secondary"
               size="lg"
               leadingIcon="apple"
-              href="#app-showcase"
+              href={getIosAppUrl("#app-showcase")}
             >
               {hero.primaryCta}
             </CtaButton>
@@ -97,7 +98,7 @@ export function HeroSection() {
               variant="primary"
               size="lg"
               leadingIcon="play"
-              href="#app-showcase"
+              href={getAndroidAppUrl("#app-showcase")}
             >
               {hero.secondaryCta}
             </CtaButton>

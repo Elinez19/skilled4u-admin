@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
@@ -38,27 +39,33 @@ import type {
   PolicySettingItem,
 } from "./types";
 
+const DEFAULT_CORE_RULES: GlobalMarketplaceParameters = {
+  artisanSharePercent: "90",
+  platformFeePercent: "10",
+  dispatchRadiusKm: "15",
+  disputeWindowHours: "48",
+  supportEmail: "support@skilled4u.ng",
+  supportPhone: "+234 800 754 5533",
+};
+
 export interface SettingsWorkspaceProps {
   initialPolicies?: PolicySettingItem[];
+  initialCoreRules?: GlobalMarketplaceParameters;
 }
 
 export function SettingsWorkspace({
   initialPolicies = INITIAL_POLICIES,
+  initialCoreRules = DEFAULT_CORE_RULES,
 }: SettingsWorkspaceProps) {
+  const router = useRouter();
   const toast = useAdminToast();
   const tableSectionRef = React.useRef<HTMLDivElement | null>(null);
 
   const [policies, setPolicies] =
     React.useState<PolicySettingItem[]>(initialPolicies);
   const [coreRules, setCoreRules] =
-    React.useState<GlobalMarketplaceParameters>({
-      artisanSharePercent: "90",
-      platformFeePercent: "10",
-      dispatchRadiusKm: "15",
-      disputeWindowHours: "48",
-      supportEmail: "support@skilled4u.ng",
-      supportPhone: "+234 800 754 5533",
-    });
+    React.useState<GlobalMarketplaceParameters>(initialCoreRules);
+  const [saving, setSaving] = React.useState(false);
 
   // Layer 2: Progressive Disclosure
   const [tableOpen, setTableOpen] = React.useState(false);
@@ -149,6 +156,152 @@ export function SettingsWorkspace({
 
   const clearSelection = React.useCallback(() => setSelectedIds([]), []);
 
+  const handleSaveCoreRules = async (
+    next: GlobalMarketplaceParameters
+  ): Promise<boolean> => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "core_rules",
+          ...next,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Save Failed", json?.error || "Could not update core rules.");
+        return false;
+      }
+      if (Array.isArray(json.data)) setPolicies(json.data);
+      if (json.coreRules) setCoreRules(json.coreRules);
+      router.refresh();
+      toast.success("Core Rules Saved", "Marketplace defaults persisted to database.");
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not reach /api/v1/settings.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSavePolicy = async (
+    data: {
+      title: string;
+      keyCode: string;
+      value: string;
+      description: string;
+      category: PolicySettingItem["category"];
+      status: PolicySettingItem["status"];
+    },
+    editingId: string | null
+  ): Promise<boolean> => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/v1/settings", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          editingId ? { mode: "policy", id: editingId, ...data } : data
+        ),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Save Failed", json?.error || "Could not save policy rule.");
+        return false;
+      }
+      if (editingId) {
+        setPolicies((prev) =>
+          prev.map((p) => (p.id === editingId ? json.data : p))
+        );
+        if (json.coreRules) setCoreRules(json.coreRules);
+        toast.success("Policy Updated", `Saved "${json.data.title}".`);
+      } else {
+        setPolicies((prev) => [json.data, ...prev]);
+        toast.success("Policy Added", `Created "${json.data.title}".`);
+      }
+      router.refresh();
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not save policy rule.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePolicyStatus = async (id: string) => {
+    const target = policies.find((p) => p.id === id);
+    if (!target) return;
+    const nextStatus = target.status === "active" ? "pending" : "active";
+    try {
+      const res = await fetch("/api/v1/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "policy", id, status: nextStatus }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Update Failed", json?.error || "Could not update policy status.");
+        return;
+      }
+      setPolicies((prev) => prev.map((p) => (p.id === id ? json.data : p)));
+      router.refresh();
+      toast.success("Status Updated", "Policy enforcement status persisted.");
+    } catch {
+      toast.error("Network Error", "Could not update policy status.");
+    }
+  };
+
+  const handleResetPolicy = async (id: string) => {
+    try {
+      const res = await fetch("/api/v1/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "policy", id, resetToDefault: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Reset Failed", json?.error || "Could not reset policy.");
+        return;
+      }
+      setPolicies((prev) => prev.map((p) => (p.id === id ? json.data : p)));
+      if (json.coreRules) setCoreRules(json.coreRules);
+      router.refresh();
+      toast.info("Policy Reset", "Restored default policy value.");
+    } catch {
+      toast.error("Network Error", "Could not reset policy.");
+    }
+  };
+
+  const handleDeletePolicies = async (ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return false;
+    try {
+      const query =
+        ids.length === 1
+          ? `id=${encodeURIComponent(ids[0])}`
+          : `ids=${encodeURIComponent(ids.join(","))}`;
+      const res = await fetch(`/api/v1/settings?${query}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error("Delete Blocked", json?.error || "Could not delete policy.");
+        return false;
+      }
+      const deletedSet = new Set<string>(json.deletedIds || ids);
+      setPolicies((prev) => prev.filter((p) => !deletedSet.has(p.id)));
+      router.refresh();
+      toast.info("Policies Removed", `Removed ${deletedSet.size} rule(s).`);
+      return true;
+    } catch {
+      toast.error("Network Error", "Could not delete policy.");
+      return false;
+    }
+  };
+
   return (
     <div className="space-y-3 sm:space-y-4">
       <AdminHeroBanner
@@ -223,7 +376,7 @@ export function SettingsWorkspace({
                     Edit core defaults or open the policy rules table above
                   </p>
                   <p className="text-xs font-medium text-ink-secondary">
-                    Core Marketplace Rules and individual Policy Rules are cleanly separated so every action does one clear thing.
+                    Core Marketplace Rules and individual Policy Rules are persisted directly to NeonDB.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -296,13 +449,9 @@ export function SettingsWorkspace({
                   onToggleSelectAll={toggleSelectAllVisible}
                   onToggleSelectOne={toggleSelectOne}
                   onClearSelection={clearSelection}
-                  onDeleteSelected={() => {
-                    const count = selectedIds.length;
-                    setPolicies((prev) =>
-                      prev.filter((p) => !selectedIds.includes(p.id))
-                    );
-                    toast.info("Policies Removed", `Removed ${count} rule(s).`);
-                    clearSelection();
+                  onDeleteSelected={async () => {
+                    const ok = await handleDeletePolicies([...selectedIds]);
+                    if (ok) clearSelection();
                   }}
                   onOpenCreate={() => {
                     setEditingPolicy(null);
@@ -313,34 +462,8 @@ export function SettingsWorkspace({
                     setEditingPolicy(pol);
                     setPolicyModalOpen(true);
                   }}
-                  onToggleStatus={(id) => {
-                    setPolicies((prev) =>
-                      prev.map((p) =>
-                        p.id === id
-                          ? {
-                              ...p,
-                              status: p.status === "active" ? "pending" : "active",
-                              updatedAt: "Updated just now",
-                            }
-                          : p
-                      )
-                    );
-                    toast.success("Status Updated", "Policy enforcement toggled.");
-                  }}
-                  onResetToDefault={(id) => {
-                    setPolicies((prev) =>
-                      prev.map((p) =>
-                        p.id === id
-                          ? {
-                              ...p,
-                              value: p.defaultValue,
-                              updatedAt: "Reset to default",
-                            }
-                          : p
-                      )
-                    );
-                    toast.info("Policy Reset", "Restored default policy value.");
-                  }}
+                  onToggleStatus={handleTogglePolicyStatus}
+                  onResetToDefault={handleResetPolicy}
                   onDelete={(pol) => setConfirmDelete(pol)}
                 />
               </motion.div>
@@ -354,63 +477,16 @@ export function SettingsWorkspace({
         open={coreModalOpen}
         onOpenChange={setCoreModalOpen}
         values={coreRules}
-        onSave={(next) => {
-          setCoreRules(next);
-          setPolicies((prev) =>
-            prev.map((p) => {
-              if (p.keyCode === "ESCROW_COMMISSION_SPLIT") {
-                return {
-                  ...p,
-                  value: `${next.artisanSharePercent}% / ${next.platformFeePercent}%`,
-                  updatedAt: "Updated just now",
-                };
-              }
-              if (p.keyCode === "MAX_DISPATCH_RADIUS_KM") {
-                return {
-                  ...p,
-                  value: `${next.dispatchRadiusKm} km`,
-                  updatedAt: "Updated just now",
-                };
-              }
-              if (p.keyCode === "DISPUTE_HOLD_WINDOW") {
-                return {
-                  ...p,
-                  value: `${next.disputeWindowHours} Hours`,
-                  updatedAt: "Updated just now",
-                };
-              }
-              return p;
-            })
-          );
-          toast.success("Core Rules Saved", "Marketplace defaults updated.");
-        }}
+        saving={saving}
+        onSave={handleSaveCoreRules}
       />
 
       <PolicyFormModal
         open={policyModalOpen}
         onOpenChange={setPolicyModalOpen}
         editing={editingPolicy}
-        onSave={(data, editingId) => {
-          if (editingId) {
-            setPolicies((prev) =>
-              prev.map((p) =>
-                p.id === editingId
-                  ? { ...p, ...data, updatedAt: "Updated just now" }
-                  : p
-              )
-            );
-            toast.success("Policy Updated", `Saved "${data.title}".`);
-          } else {
-            const created: PolicySettingItem = {
-              id: `pol_${Date.now()}`,
-              ...data,
-              defaultValue: data.value,
-              updatedAt: "Created just now",
-            };
-            setPolicies((prev) => [created, ...prev]);
-            toast.success("Policy Added", `Created "${data.title}".`);
-          }
-        }}
+        saving={saving}
+        onSave={handleSavePolicy}
       />
 
       {viewingPolicy && (
@@ -428,20 +504,9 @@ export function SettingsWorkspace({
               <CtaButton
                 variant="secondary"
                 size="xs"
-                onClick={() => {
+                onClick={async () => {
                   const target = viewingPolicy;
-                  setPolicies((prev) =>
-                    prev.map((p) =>
-                      p.id === target.id
-                        ? {
-                            ...p,
-                            value: p.defaultValue,
-                            updatedAt: "Reset to default",
-                          }
-                        : p
-                    )
-                  );
-                  toast.info("Policy Reset", "Restored default value.");
+                  await handleResetPolicy(target.id);
                   setViewingPolicy(null);
                 }}
               >
@@ -492,16 +557,13 @@ export function SettingsWorkspace({
         }}
         eyebrow="Delete Policy"
         title={`Delete "${confirmDelete?.title}"?`}
-        description="This removes the policy rule from your settings list."
+        description="This permanently removes the custom policy rule from NeonDB."
         confirmLabel="Delete Policy"
         variant="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!confirmDelete) return;
-          setPolicies((prev) =>
-            prev.filter((p) => p.id !== confirmDelete.id)
-          );
-          toast.info("Policy Removed", `"${confirmDelete.title}" deleted.`);
-          setConfirmDelete(null);
+          const ok = await handleDeletePolicies([confirmDelete.id]);
+          if (ok) setConfirmDelete(null);
         }}
       />
     </div>

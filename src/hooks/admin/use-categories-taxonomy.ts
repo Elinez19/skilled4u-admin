@@ -27,14 +27,14 @@ export interface UseCategoriesTaxonomyReturn {
   saveCategoryOrService: (formData: CategoryFormData) => Promise<boolean>;
   toggleCategoryActive: (cat: CategoryRow) => Promise<CategoryActionResult>;
   deleteCategory: (id: string, onDeleted?: () => void) => Promise<CategoryActionResult>;
-  toggleServiceStatus: (id: string) => void;
-  deleteService: (id: string, onDeleted?: () => void) => void;
+  toggleServiceStatus: (id: string) => Promise<CategoryActionResult>;
+  deleteService: (id: string, onDeleted?: () => void) => Promise<CategoryActionResult>;
   batchToggleCategoryActive: (
     ids: string[],
     nextActive: boolean
   ) => Promise<CategoryActionResult>;
   batchDeleteCategories: (ids: string[]) => Promise<CategoryActionResult>;
-  batchDeleteServices: (ids: string[]) => void;
+  batchDeleteServices: (ids: string[]) => Promise<CategoryActionResult>;
 }
 
 export function useCategoriesTaxonomy(
@@ -164,6 +164,27 @@ export function useCategoriesTaxonomy(
           const resolvedCatId = parentCat ? parentCat.id : "general";
 
           if (formData.editingId) {
+            const existingService = services.find(
+              (srv) => srv.id === formData.editingId
+            );
+            if (parentCat && existingService) {
+              const updatedSubs = (parentCat.subServices || []).map((sub) =>
+                sub === existingService.title ? formData.serviceTitle : sub
+              );
+              const res = await fetch("/api/v1/categories", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: parentCat.id,
+                  subServices: updatedSubs,
+                }),
+              });
+              if (!res.ok) return false;
+              const { data } = await res.json();
+              setItems((prev) =>
+                prev.map((c) => (c.id === parentCat.id ? data : c))
+              );
+            }
             setServices((prev) =>
               prev.map((srv) =>
                 srv.id === formData.editingId
@@ -180,6 +201,7 @@ export function useCategoriesTaxonomy(
                   : srv
               )
             );
+            router.refresh();
             notifySaved(`Updated service "${formData.serviceTitle}"`);
             return true;
           } else {
@@ -228,7 +250,7 @@ export function useCategoriesTaxonomy(
         setSaving(false);
       }
     },
-    [items, notifySaved, router]
+    [items, notifySaved, router, services]
   );
 
   const saveCategory = useCallback(
@@ -348,7 +370,14 @@ export function useCategoriesTaxonomy(
   );
 
   const toggleServiceStatus = useCallback(
-    (id: string) => {
+    async (id: string): Promise<CategoryActionResult> => {
+      const target = services.find((s) => s.id === id);
+      if (!target) return { ok: false, message: "Service not found" };
+      const parent = items.find((c) => c.id === target.categoryId);
+      if (parent) {
+        const result = await toggleCategoryActive(parent);
+        if (!result.ok) return result;
+      }
       setServices((prev) =>
         prev.map((s) =>
           s.id === id
@@ -357,17 +386,41 @@ export function useCategoriesTaxonomy(
         )
       );
       notifySaved("Service visibility updated");
+      return { ok: true, message: "Service visibility updated" };
     },
-    [notifySaved]
+    [items, notifySaved, services, toggleCategoryActive]
   );
 
   const deleteService = useCallback(
-    (id: string, onDeleted?: () => void) => {
+    async (
+      id: string,
+      onDeleted?: () => void
+    ): Promise<CategoryActionResult> => {
+      const target = services.find((s) => s.id === id);
+      if (!target) return { ok: false, message: "Service not found" };
+      const parent = items.find((c) => c.id === target.categoryId);
+      if (parent) {
+        const updatedSubs = (parent.subServices || []).filter(
+          (sub) => sub !== target.title
+        );
+        const res = await fetch("/api/v1/categories", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: parent.id, subServices: updatedSubs }),
+        });
+        if (!res.ok) {
+          return { ok: false, message: "Failed to persist sub-service removal" };
+        }
+        const { data } = await res.json();
+        setItems((prev) => prev.map((c) => (c.id === parent.id ? data : c)));
+      }
       setServices((prev) => prev.filter((s) => s.id !== id));
       onDeleted?.();
+      router.refresh();
       notifySaved("Bookable service removed");
+      return { ok: true, message: "Bookable service removed" };
     },
-    [notifySaved]
+    [items, notifySaved, router, services]
   );
 
   const batchToggleCategoryActive = useCallback(
@@ -431,12 +484,39 @@ export function useCategoriesTaxonomy(
   );
 
   const batchDeleteServices = useCallback(
-    (ids: string[]) => {
-      const count = ids.length;
+    async (ids: string[]): Promise<CategoryActionResult> => {
+      const toRemove = services.filter((s) => ids.includes(s.id));
+      const grouped = new Map<string, Set<string>>();
+      for (const srv of toRemove) {
+        const set = grouped.get(srv.categoryId) ?? new Set<string>();
+        set.add(srv.title);
+        grouped.set(srv.categoryId, set);
+      }
+
+      for (const [catId, titlesToRemove] of grouped.entries()) {
+        const parent = items.find((c) => c.id === catId);
+        if (!parent) continue;
+        const updatedSubs = (parent.subServices || []).filter(
+          (sub) => !titlesToRemove.has(sub)
+        );
+        const res = await fetch("/api/v1/categories", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: parent.id, subServices: updatedSubs }),
+        });
+        if (res.ok) {
+          const { data } = await res.json();
+          setItems((prev) => prev.map((c) => (c.id === parent.id ? data : c)));
+        }
+      }
+
       setServices((prev) => prev.filter((s) => !ids.includes(s.id)));
-      notifySaved(`Removed ${count} service(s)`);
+      router.refresh();
+      const msg = `Removed ${toRemove.length} service(s)`;
+      notifySaved(msg);
+      return { ok: true, message: msg };
     },
-    [notifySaved]
+    [items, notifySaved, router, services]
   );
 
   return {

@@ -73,7 +73,11 @@ export interface TicketModalProps {
   onOpenChange: (open: boolean) => void;
   editing: SupportTicket | null;
   cityOptions: string[];
-  onSave: (data: Omit<SupportTicket, "id" | "ticketCode" | "updatedAt">, editingId: string | null) => void;
+  saving?: boolean;
+  onSave: (
+    data: Omit<SupportTicket, "id" | "ticketCode" | "updatedAt">,
+    editingId: string | null
+  ) => Promise<boolean> | boolean | void;
 }
 
 export function TicketFormModal(props: TicketModalProps) {
@@ -86,6 +90,7 @@ function TicketFormModalInner({
   onOpenChange,
   editing,
   cityOptions,
+  saving = false,
   onSave,
 }: TicketModalProps) {
   const [requesterName, setRequesterName] = React.useState(
@@ -95,7 +100,7 @@ function TicketFormModalInner({
     editing?.requesterRole ?? "Client"
   );
   const [city, setCity] = React.useState(
-    editing?.city ?? cityOptions[0] ?? ""
+    editing?.city ?? cityOptions[0] ?? "Abuja"
   );
   const [priority, setPriority] = React.useState<TicketPriority>(
     editing?.priority ?? "Normal"
@@ -119,13 +124,16 @@ function TicketFormModalInner({
       description="Record or update a customer or artisan helpdesk inquiry."
       icon={<Headset className="h-5 w-5" />}
       submitLabel={editing ? "Save Changes" : "Log Ticket"}
-      onSubmit={(e) => {
+      saving={saving}
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(
+        const ok = await onSave(
           { requesterName, requesterRole, city, priority, status, subject },
           editing?.id ?? null
         );
-        onOpenChange(false);
+        if (ok !== false) {
+          onOpenChange(false);
+        }
       }}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -187,10 +195,11 @@ export interface DisputeModalProps {
   onOpenChange: (open: boolean) => void;
   editing: DisputeItem | null;
   bookings: SupportBookingRef[];
+  saving?: boolean;
   onSave: (
     data: Omit<DisputeItem, "id" | "caseCode" | "createdAt">,
     editingId: string | null
-  ) => void;
+  ) => Promise<boolean> | boolean | void;
 }
 
 export function DisputeFormModal(props: DisputeModalProps) {
@@ -203,6 +212,7 @@ function DisputeFormModalInner({
   onOpenChange,
   editing,
   bookings,
+  saving = false,
   onSave,
 }: DisputeModalProps) {
   const defaultBooking = bookings[0];
@@ -219,7 +229,11 @@ function DisputeFormModalInner({
     editing?.serviceTitle ?? defaultBooking?.serviceTitle ?? ""
   );
   const [escrowAmount, setEscrowAmount] = React.useState(
-    editing ? String(editing.escrowAmount) : defaultBooking ? String(defaultBooking.agreedAmount) : ""
+    editing
+      ? String(editing.escrowAmount)
+      : defaultBooking
+        ? String(defaultBooking.agreedAmount)
+        : ""
   );
   const [status, setStatus] = React.useState<DisputeStatus>(
     editing?.status ?? "disputed"
@@ -255,10 +269,11 @@ function DisputeFormModalInner({
       description="Link a booking and record the claim details for escrow arbitration."
       icon={<Scale className="h-5 w-5" />}
       submitLabel={editing ? "Save Changes" : "Open Dispute Case"}
+      saving={saving}
       size="lg"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(
+        const ok = await onSave(
           {
             bookingCode,
             clientName,
@@ -270,7 +285,9 @@ function DisputeFormModalInner({
           },
           editing?.id ?? null
         );
-        onOpenChange(false);
+        if (ok !== false) {
+          onOpenChange(false);
+        }
       }}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -340,10 +357,11 @@ export interface ReviewModalProps {
   editing: ReviewRecord | null;
   artisanNames: string[];
   serviceTitles: string[];
+  saving?: boolean;
   onSave: (
     data: Omit<ReviewRecord, "id" | "createdAt">,
     editingId: string | null
-  ) => void;
+  ) => Promise<boolean> | boolean | void;
 }
 
 export function ReviewFormModal(props: ReviewModalProps) {
@@ -357,6 +375,7 @@ function ReviewFormModalInner({
   editing,
   artisanNames,
   serviceTitles,
+  saving = false,
   onSave,
 }: ReviewModalProps) {
   const [clientName, setClientName] = React.useState(
@@ -394,10 +413,11 @@ function ReviewFormModalInner({
       description="Moderate or record feedback left for an artisan."
       icon={<Star className="h-5 w-5" />}
       submitLabel={editing ? "Save Changes" : "Add Review"}
+      saving={saving}
       size="lg"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        onSave(
+        const ok = await onSave(
           {
             clientName,
             artisanName,
@@ -408,7 +428,9 @@ function ReviewFormModalInner({
           },
           editing?.id ?? null
         );
-        onOpenChange(false);
+        if (ok !== false) {
+          onOpenChange(false);
+        }
       }}
     >
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -419,15 +441,11 @@ function ReviewFormModalInner({
           onChange={(e) => setClientName(e.target.value)}
           required
         />
-        <AdminCreatableSelectField
+        <AdminSelectField<string>
           label="Artisan Reviewed"
           options={artisanOptions}
           value={artisanName}
           onChange={setArtisanName}
-          placeholder="Select artisan..."
-          customOptionLabel="+ Enter artisan name..."
-          customInputPlaceholder="Enter artisan name"
-          required
         />
         <AdminCreatableSelectField
           label="Service Completed"

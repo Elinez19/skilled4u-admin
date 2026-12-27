@@ -136,9 +136,13 @@ export function CtaButton({
     : { y: -3, scale: 1.02 };
 
   if (href) {
+    const isExternal =
+      href.startsWith("http://") || href.startsWith("https://");
     return (
       <motion.a
         href={href}
+        target={isExternal ? "_blank" : undefined}
+        rel={isExternal ? "noopener noreferrer" : undefined}
         onClick={onClick}
         whileHover={hoverMotion}
         whileTap={{ scale: 0.98 }}
