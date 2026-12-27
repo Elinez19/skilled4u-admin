@@ -182,6 +182,16 @@ export async function POST(req: NextRequest) {
       })
       .returning();
 
+    if (bookingId && initialStatus === "escrowed") {
+      await db
+        .update(bookings)
+        .set({
+          paymentStatus: "escrowed",
+          updatedAt: new Date(),
+        })
+        .where(eq(bookings.id, bookingId));
+    }
+
     return NextResponse.json(
       {
         data: createdPayment,

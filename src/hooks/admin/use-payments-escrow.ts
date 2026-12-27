@@ -6,7 +6,13 @@ import type { PaymentRow } from "@/db/schema";
 import type {
   EscrowStateOption,
   PaymentFormData,
+  RecordDepositValues,
 } from "@/components/admin/payments/types";
+
+export interface PaymentActionResult {
+  ok: boolean;
+  message: string;
+}
 
 export interface UsePaymentsEscrowReturn {
   items: PaymentRow[];
@@ -15,17 +21,21 @@ export interface UsePaymentsEscrowReturn {
   saving: boolean;
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
-  handleReleaseEscrow: (paymentId: string) => Promise<void>;
+  handleReleaseEscrow: (paymentId: string) => Promise<PaymentActionResult>;
   updateEscrowStateLocal: (
     paymentId: string,
     nextEscrow: EscrowStateOption
   ) => void;
   deletePayment: (paymentId: string, onDeleted?: () => void) => void;
+  recordBookingDeposit: (
+    values: RecordDepositValues
+  ) => Promise<PaymentActionResult>;
   savePayment: (formData: PaymentFormData) => Promise<boolean>;
-  batchRelease: (selectedIds: string[]) => void;
+  batchRelease: (selectedIds: string[]) => Promise<PaymentActionResult>;
   batchDelete: (selectedIds: string[]) => void;
   totalVolume: number;
   heldVolume: number;
+  releasedVolume: number;
   totalFee: number;
 }
 
@@ -54,13 +64,20 @@ export function usePaymentsEscrow(
         .reduce((sum, p) => sum + p.amount, 0),
     [items]
   );
+  const releasedVolume = useMemo(
+    () =>
+      items
+        .filter((p) => p.escrowStatus === "released")
+        .reduce((sum, p) => sum + p.artisanPayout, 0),
+    [items]
+  );
   const totalFee = useMemo(
     () => items.reduce((sum, p) => sum + p.platformFee, 0),
     [items]
   );
 
   const handleReleaseEscrow = useCallback(
-    async (paymentId: string) => {
+    async (paymentId: string): Promise<PaymentActionResult> => {
       setReleasingId(paymentId);
       try {
         const res = await fetch("/api/v1/payments/release", {
@@ -70,21 +87,65 @@ export function usePaymentsEscrow(
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          notifySaved(
-            `Error: ${json?.error || "Failed to release escrow payout"}`
-          );
-          return;
+          const msg = json?.error || "Failed to release escrow payout";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
         }
         setItems((prev) => prev.map((p) => (p.id === paymentId ? json.data : p)));
         router.refresh();
-        notifySaved("Artisan 90% payout released from escrow");
+        const msg = "Artisan 90% payout released from escrow";
+        notifySaved(msg);
+        return { ok: true, message: msg };
       } catch {
         notifySaved("Error: Network error while releasing escrow payout");
+        return {
+          ok: false,
+          message: "Network error while releasing escrow payout",
+        };
       } finally {
         setReleasingId(null);
       }
     },
     [notifySaved, router]
+  );
+
+  const recordBookingDeposit = useCallback(
+    async (values: RecordDepositValues): Promise<PaymentActionResult> => {
+      setSaving(true);
+      try {
+        const res = await fetch("/api/v1/payments/initialize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bookingId: values.bookingId,
+            currency: "NGN",
+            paymentMethod: values.paymentMethod,
+            simulateEscrowed: values.simulateEscrowed,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: json?.error || "Failed to record escrow deposit",
+          };
+        }
+        setItems((prev) => [json.data, ...prev]);
+        router.refresh();
+        return {
+          ok: true,
+          message: `Recorded escrow transaction ${json.data.reference}`,
+        };
+      } catch {
+        return {
+          ok: false,
+          message: "Network error while recording escrow deposit",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
   );
 
   const updateEscrowStateLocal = useCallback(
@@ -199,8 +260,10 @@ export function usePaymentsEscrow(
   );
 
   const batchRelease = useCallback(
-    async (selectedIds: string[]) => {
-      if (selectedIds.length === 0) return;
+    async (selectedIds: string[]): Promise<PaymentActionResult> => {
+      if (selectedIds.length === 0) {
+        return { ok: false, message: "No payments selected" };
+      }
       let succeeded = 0;
       const updatedMap = new Map<string, PaymentRow>();
 
@@ -225,11 +288,12 @@ export function usePaymentsEscrow(
         setItems((prev) => prev.map((p) => updatedMap.get(p.id) ?? p));
         router.refresh();
       }
-      notifySaved(
+      const msg =
         succeeded === selectedIds.length
           ? `Released ${succeeded} escrow payout(s)`
-          : `Released ${succeeded}/${selectedIds.length} escrow payout(s)`
-      );
+          : `Released ${succeeded}/${selectedIds.length} escrow payout(s)`;
+      notifySaved(msg);
+      return { ok: succeeded > 0, message: msg };
     },
     [notifySaved, router]
   );
@@ -253,11 +317,13 @@ export function usePaymentsEscrow(
     handleReleaseEscrow,
     updateEscrowStateLocal,
     deletePayment,
+    recordBookingDeposit,
     savePayment,
     batchRelease,
     batchDelete,
     totalVolume,
     heldVolume,
+    releasedVolume,
     totalFee,
   };
 }

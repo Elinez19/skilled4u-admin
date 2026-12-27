@@ -2,10 +2,10 @@
 
 import * as React from "react";
 import {
+  CalendarCheck,
   CheckCircle2,
   CreditCard,
-  Lock,
-  Pencil,
+  Eye,
   Plus,
   RotateCcw,
   Send,
@@ -21,288 +21,242 @@ import {
   AdminTableCell,
   AdminTableHead,
   AdminTableHeader,
+  AdminTablePagination,
   AdminTableRow,
 } from "@/components/admin/ui/admin-data-table";
-import { AdminSearchInput } from "@/components/admin/ui/admin-form-controls";
-import {
-  AdminSegmentedTabs,
-  type AdminTabOption,
-} from "@/components/admin/ui/admin-segmented-tabs";
 import { AdminStatusPill } from "@/components/admin/ui/admin-status-pill";
 import { CtaButton } from "@/components/landing/ui/cta-button";
-import { PillBadge } from "@/components/landing/ui/pill-badge";
+import { useTablePagination } from "@/hooks/admin/use-table-pagination";
 import type { PaymentRow } from "@/db/schema";
 import { formatCurrency } from "@/lib/utils";
-import type { EscrowFilter, EscrowStateOption } from "./types";
 
 export interface PaymentsEscrowTableProps {
   filteredPayments: PaymentRow[];
-  totalFilteredCount: number;
   selectedIds: string[];
-  tabOptions: ReadonlyArray<AdminTabOption<EscrowFilter>>;
-  filter: EscrowFilter;
-  onFilterChange: (f: EscrowFilter) => void;
-  search: string;
-  onSearchChange: (s: string) => void;
-  onToggleSelectAll: () => void;
+  releasingId: string | null;
+  onToggleSelectAll: (checked: boolean, visibleIds: string[]) => void;
   onToggleSelectOne: (id: string) => void;
   onClearSelection: () => void;
   onBatchRelease: () => void;
   onBatchDelete: () => void;
   onAddNewPayment: () => void;
-  onEditPayment: (pay: PaymentRow) => void;
-  onReleaseEscrow: (paymentId: string) => void;
-  onUpdateEscrowState: (paymentId: string, state: EscrowStateOption) => void;
-  onDeletePayment: (paymentId: string) => void;
-  releasingId: string | null;
+  onViewPayment: (pay: PaymentRow) => void;
+  onRequestRelease: (pay: PaymentRow) => void;
+  onMarkRefunded: (pay: PaymentRow) => void;
+  onDeletePayment: (pay: PaymentRow) => void;
 }
 
 export function PaymentsEscrowTable({
   filteredPayments,
-  totalFilteredCount,
   selectedIds,
-  tabOptions,
-  filter,
-  onFilterChange,
-  search,
-  onSearchChange,
+  releasingId,
   onToggleSelectAll,
   onToggleSelectOne,
   onClearSelection,
   onBatchRelease,
   onBatchDelete,
   onAddNewPayment,
-  onEditPayment,
-  onReleaseEscrow,
-  onUpdateEscrowState,
+  onViewPayment,
+  onRequestRelease,
+  onMarkRefunded,
   onDeletePayment,
-  releasingId,
 }: PaymentsEscrowTableProps) {
-  const allSelected =
-    filteredPayments.length > 0 &&
-    filteredPayments.every((p) => selectedIds.includes(p.id));
+  const {
+    page,
+    totalPages,
+    totalItems,
+    startIndex,
+    endIndex,
+    paginatedItems,
+    setPage,
+  } = useTablePagination(filteredPayments, { pageSize: 8 });
 
+  const visibleIds = paginatedItems.map((p) => p.id);
+  const allSelected =
+    paginatedItems.length > 0 &&
+    paginatedItems.every((p) => selectedIds.includes(p.id));
   const someSelected =
-    filteredPayments.some((p) => selectedIds.includes(p.id)) && !allSelected;
+    paginatedItems.some((p) => selectedIds.includes(p.id)) && !allSelected;
 
   return (
-    <>
-      {/* Segmented Filter Tabs & Search */}
-      <div className="mt-6 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <AdminSegmentedTabs
-          options={tabOptions}
-          value={filter}
-          onChange={onFilterChange}
-          ariaLabel="Filter payments by escrow state"
-          layoutId="payments-escrow-tab-pill"
+    <AdminDataTable
+      title="Escrow & Payout Ledger"
+      subtitle="Customer booking deposits and 90/10 artisan payouts. Click a reference to view the full split and linked booking."
+      badge={`${filteredPayments.length} Total`}
+      selectedCount={selectedIds.length}
+      bulkActions={
+        <>
+          <CtaButton variant="secondary" size="xs" onClick={onBatchRelease}>
+            <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
+            <span>Release Selected</span>
+          </CtaButton>
+          <CtaButton
+            variant="secondary"
+            size="xs"
+            className="text-accent-error hover:border-accent-error/40 hover:text-accent-error"
+            onClick={onBatchDelete}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Remove Selected</span>
+          </CtaButton>
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="text-xs font-bold text-ink-secondary hover:text-brand-900 transition-colors px-1 cursor-pointer"
+          >
+            Clear
+          </button>
+        </>
+      }
+      headerAction={
+        <CtaButton variant="primary" size="xs" onClick={onAddNewPayment}>
+          <Plus className="h-3.5 w-3.5" />
+          <span>Record Deposit</span>
+        </CtaButton>
+      }
+      footer={
+        <AdminTablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startIndex={startIndex}
+          endIndex={endIndex}
+          onPageChange={setPage}
+          itemLabel="transactions"
         />
-
-        <AdminSearchInput
-          value={search}
-          onChange={onSearchChange}
-          placeholder="Search reference, client, or artisan..."
-        />
-      </div>
-
-      {/* Payments Ledger Table with Checkboxes & Essential Columns */}
-      <div className="mt-4">
-        <AdminDataTable
-          title="Escrow & Payout Settlement Ledger"
-          subtitle="Track customer booking deposits, platform commissions, and use the three-dots menu to edit or release artisan payouts."
-          badge={`${totalFilteredCount} Showing`}
-          selectedCount={selectedIds.length}
-          bulkActions={
-            <>
-              <CtaButton
-                variant="secondary"
-                size="xs"
-                onClick={onBatchRelease}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
-                <span>Release Selected</span>
-              </CtaButton>
-              <CtaButton
-                variant="secondary"
-                size="xs"
-                className="text-accent-error hover:border-accent-error/40 hover:text-accent-error"
-                onClick={onBatchDelete}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Remove Selected</span>
-              </CtaButton>
-              <button
-                type="button"
-                onClick={onClearSelection}
-                className="text-xs font-bold text-ink-secondary hover:text-brand-900 transition-colors px-1"
-              >
-                Clear
-              </button>
-            </>
-          }
-          headerAction={
-            <CtaButton
-              variant="primary"
-              size="xs"
-              onClick={onAddNewPayment}
-            >
+      }
+    >
+      {filteredPayments.length === 0 ? (
+        <AdminEmptyState
+          title="No Matching Transactions"
+          description="Try clearing your search or status filter, or record an escrow deposit for a booking."
+          icon={<CreditCard className="h-5 w-5 text-accent-sky" />}
+          action={
+            <CtaButton variant="primary" size="xs" onClick={onAddNewPayment}>
               <Plus className="h-3.5 w-3.5" />
-              <span>Add Transaction</span>
+              <span>Record Deposit</span>
             </CtaButton>
           }
-        >
-          {filteredPayments.length === 0 ? (
-            <AdminEmptyState
-              title="No Escrow Records Found"
-              description="Record a new customer escrow deposit in the inline form above or clear your active search filter."
-              icon={<CreditCard className="h-5 w-5 text-accent-sky" />}
-              action={
-                <CtaButton
-                  variant="primary"
-                  size="xs"
-                  onClick={onAddNewPayment}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Record Escrow Deposit</span>
-                </CtaButton>
-              }
-            />
-          ) : (
-            <AdminTable>
-              <AdminTableHeader>
-                <AdminTableRow>
-                  <AdminTableHead className="w-10">
-                    <AdminCheckbox
-                      aria-label="Select all transactions"
-                      checked={allSelected}
-                      indeterminate={someSelected}
-                      onChange={onToggleSelectAll}
-                    />
-                  </AdminTableHead>
-                  <AdminTableHead>Transaction Reference</AdminTableHead>
-                  <AdminTableHead>Client &amp; Beneficiary</AdminTableHead>
-                  <AdminTableHead>Gross Amount</AdminTableHead>
-                  <AdminTableHead>Escrow State</AdminTableHead>
-                  <AdminTableHead className="text-right">
-                    Actions
-                  </AdminTableHead>
-                </AdminTableRow>
-              </AdminTableHeader>
-              <AdminTableBody>
-                {filteredPayments.map((pay) => (
-                  <AdminTableRow
-                    key={pay.id}
-                    isSelected={selectedIds.includes(pay.id)}
+        />
+      ) : (
+        <AdminTable>
+          <AdminTableHeader>
+            <AdminTableRow>
+              <AdminTableHead className="w-10">
+                <AdminCheckbox
+                  aria-label="Select visible transactions"
+                  checked={allSelected}
+                  indeterminate={someSelected}
+                  onChange={(e) =>
+                    onToggleSelectAll(e.target.checked, visibleIds)
+                  }
+                />
+              </AdminTableHead>
+              <AdminTableHead>Reference</AdminTableHead>
+              <AdminTableHead>Artisan</AdminTableHead>
+              <AdminTableHead>Amount</AdminTableHead>
+              <AdminTableHead>Escrow Status</AdminTableHead>
+              <AdminTableHead className="text-right">Actions</AdminTableHead>
+            </AdminTableRow>
+          </AdminTableHeader>
+          <AdminTableBody>
+            {paginatedItems.map((pay) => (
+              <AdminTableRow
+                key={pay.id}
+                isSelected={selectedIds.includes(pay.id)}
+              >
+                <AdminTableCell className="w-10">
+                  <AdminCheckbox
+                    aria-label={`Select transaction ${pay.reference}`}
+                    checked={selectedIds.includes(pay.id)}
+                    onChange={() => onToggleSelectOne(pay.id)}
+                  />
+                </AdminTableCell>
+
+                <AdminTableCell className="whitespace-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => onViewPayment(pay)}
+                    className="text-left group cursor-pointer focus:outline-none"
                   >
-                    <AdminTableCell className="w-10">
-                      <AdminCheckbox
-                        aria-label={`Select transaction ${pay.reference}`}
-                        checked={selectedIds.includes(pay.id)}
-                        onChange={() => onToggleSelectOne(pay.id)}
-                      />
-                    </AdminTableCell>
+                    <span className="font-mono text-xs font-extrabold text-brand-700 group-hover:text-brand-500 transition-colors">
+                      {pay.reference}
+                    </span>
+                  </button>
+                </AdminTableCell>
 
-                    <AdminTableCell className="whitespace-nowrap">
-                      <div className="font-mono text-[11px] font-extrabold text-brand-700">
-                        {pay.reference}
-                      </div>
-                      <div className="mt-0.5 inline-flex items-center gap-1">
-                        <PillBadge
-                          tone="sky"
-                          className="px-1.5 py-0.2 text-[9px] uppercase font-bold"
-                        >
-                          {pay.paymentMethod.replace("_", " ")}
-                        </PillBadge>
-                        <span className="font-mono text-[10px] text-ink-muted">
-                          {pay.bachsTransactionId
-                            ? `· ${pay.bachsTransactionId}`
-                            : ""}
-                        </span>
-                      </div>
-                    </AdminTableCell>
+                <AdminTableCell className="font-display text-xs sm:text-sm font-extrabold text-brand-950 whitespace-nowrap">
+                  {pay.artisanName}
+                </AdminTableCell>
 
-                    <AdminTableCell className="whitespace-nowrap">
-                      <div className="font-display text-xs font-extrabold text-brand-950">
-                        {pay.clientName}
-                      </div>
-                      <div className="text-[11px] font-semibold text-brand-600">
-                        Pro: {pay.artisanName}
-                      </div>
-                    </AdminTableCell>
+                <AdminTableCell className="font-display text-xs sm:text-sm font-extrabold text-brand-950 whitespace-nowrap">
+                  {formatCurrency(pay.amount, pay.currency)}
+                </AdminTableCell>
 
-                    <AdminTableCell className="whitespace-nowrap">
-                      <div className="font-display text-xs sm:text-sm font-extrabold text-brand-950">
-                        {formatCurrency(pay.amount, pay.currency)}
-                      </div>
-                      <div className="text-[10px] font-semibold text-ink-muted">
-                        Pro 90%: {formatCurrency(pay.artisanPayout, pay.currency)}
-                      </div>
-                    </AdminTableCell>
+                <AdminTableCell>
+                  <AdminStatusPill status={pay.escrowStatus} />
+                </AdminTableCell>
 
-                    <AdminTableCell>
-                      <AdminStatusPill status={pay.escrowStatus} />
-                    </AdminTableCell>
-
-                    <AdminTableCell className="text-right whitespace-nowrap">
-                      <AdminActionMenu
-                        label={`Ref ${pay.reference}`}
-                        ariaLabel={`Actions for transaction ${pay.reference}`}
-                        items={[
-                          {
-                            id: "edit",
-                            label: "Edit Transaction in Form",
-                            description: "Adjust amount, channel, or state",
-                            icon: <Pencil className="h-3.5 w-3.5" />,
-                            variant: "primary",
-                            onClick: () => onEditPayment(pay),
-                          },
-                          {
-                            id: "release",
-                            label: "Release Payout (90%)",
-                            description: "Settle funds to artisan bank",
-                            icon: <Send className="h-3.5 w-3.5" />,
-                            disabled:
-                              releasingId === pay.id ||
-                              pay.escrowStatus === "released",
-                            onClick: () => onReleaseEscrow(pay.id),
-                          },
-                          {
-                            id: "hold",
-                            label: "Lock in Escrow Hold",
-                            description: "Hold funds pending verification",
-                            icon: <Lock className="h-3.5 w-3.5" />,
-                            disabled: pay.escrowStatus === "held",
-                            onClick: () =>
-                              onUpdateEscrowState(pay.id, "held"),
-                          },
-                          {
-                            id: "refund",
-                            label: "Refund to Client",
-                            description: "Return escrow deposit to payer",
-                            icon: <RotateCcw className="h-3.5 w-3.5" />,
-                            disabled: pay.escrowStatus === "refunded",
-                            onClick: () =>
-                              onUpdateEscrowState(pay.id, "refunded"),
-                          },
-                          {
-                            id: "delete",
-                            label: "Delete Record",
-                            description: "Remove from escrow ledger",
-                            icon: <Trash2 className="h-3.5 w-3.5" />,
-                            variant: "danger",
-                            dividerBefore: true,
-                            onClick: () => onDeletePayment(pay.id),
-                          },
-                        ]}
-                      />
-                    </AdminTableCell>
-                  </AdminTableRow>
-                ))}
-              </AdminTableBody>
-            </AdminTable>
-          )}
-        </AdminDataTable>
-      </div>
-    </>
+                <AdminTableCell className="text-right whitespace-nowrap">
+                  <AdminActionMenu
+                    label={pay.reference}
+                    ariaLabel={`Actions for transaction ${pay.reference}`}
+                    items={[
+                      {
+                        id: "view",
+                        label: "View Details & Split",
+                        icon: <Eye className="h-3.5 w-3.5" />,
+                        variant: "primary",
+                        onClick: () => onViewPayment(pay),
+                      },
+                      ...(pay.escrowStatus === "held"
+                        ? [
+                            {
+                              id: "release",
+                              label: "Release 90% Payout",
+                              icon: <Send className="h-3.5 w-3.5" />,
+                              disabled: releasingId === pay.id,
+                              onClick: () => onRequestRelease(pay),
+                            },
+                          ]
+                        : []),
+                      ...(pay.bookingId
+                        ? [
+                            {
+                              id: "booking",
+                              label: "Open Linked Booking",
+                              icon: <CalendarCheck className="h-3.5 w-3.5" />,
+                              href: `/admin/bookings?booking=${encodeURIComponent(pay.bookingId)}`,
+                            },
+                          ]
+                        : []),
+                      ...(pay.escrowStatus !== "refunded" &&
+                      pay.escrowStatus !== "released"
+                        ? [
+                            {
+                              id: "refund",
+                              label: "Mark Refunded",
+                              icon: <RotateCcw className="h-3.5 w-3.5" />,
+                              onClick: () => onMarkRefunded(pay),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "delete",
+                        label: "Remove Record",
+                        icon: <Trash2 className="h-3.5 w-3.5" />,
+                        variant: "danger",
+                        dividerBefore: true,
+                        onClick: () => onDeletePayment(pay),
+                      },
+                    ]}
+                  />
+                </AdminTableCell>
+              </AdminTableRow>
+            ))}
+          </AdminTableBody>
+        </AdminTable>
+      )}
+    </AdminDataTable>
   );
 }
-
