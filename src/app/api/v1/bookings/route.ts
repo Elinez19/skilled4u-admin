@@ -24,6 +24,7 @@ const PAYMENT_STATUSES = [
 ] as const;
 
 const createBookingSchema = z.object({
+  clientId: z.string().trim().max(80).optional().nullable(),
   clientName: z.string().trim().min(1).max(120).optional(),
   clientEmail: z.string().trim().email().optional(),
   clientPhone: z.string().trim().max(32).optional(),
@@ -46,11 +47,14 @@ const patchBookingSchema = z.object({
   id: z.string().trim().min(1, "Booking id is required"),
   status: z.enum(BOOKING_STATUSES).optional(),
   paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  clientId: z.string().trim().max(80).optional().nullable(),
   clientName: z.string().trim().min(1).max(120).optional(),
   clientEmail: z.string().trim().email().optional(),
   clientPhone: z.string().trim().max(32).optional(),
   address: z.string().trim().max(240).optional(),
+  categoryId: z.string().trim().max(80).optional().nullable(),
   serviceTitle: z.string().trim().min(1).max(160).optional(),
+  artisanId: z.string().trim().min(1).max(80).optional(),
   artisanName: z.string().trim().min(1).max(120).optional(),
   scheduledDate: z.string().trim().max(40).optional(),
   scheduledTime: z.string().trim().max(40).optional(),
@@ -162,6 +166,7 @@ export async function POST(req: NextRequest) {
     }
 
     const {
+      clientId,
       clientName,
       clientEmail,
       clientPhone,
@@ -180,12 +185,9 @@ export async function POST(req: NextRequest) {
     const resolvedClientName = clientName || guard.auth.user.name;
     const resolvedClientEmail =
       isAdmin && clientEmail ? clientEmail : guard.auth.user.email;
-    const resolvedClientId =
-      !isAdmin ||
-      resolvedClientEmail.toLowerCase() ===
-        guard.auth.user.email.toLowerCase()
-        ? guard.auth.user.id
-        : null;
+    const resolvedClientId = isAdmin
+      ? clientId || null
+      : guard.auth.user.id;
 
     const id = `bk_${crypto.randomUUID()}`;
     const bookingCode = `S4U-${new Date().getFullYear()}-${crypto
@@ -253,11 +255,14 @@ export async function PATCH(req: NextRequest) {
       id,
       status,
       paymentStatus,
+      clientId,
       clientName,
       clientEmail,
       clientPhone,
       address,
+      categoryId,
       serviceTitle,
+      artisanId,
       artisanName,
       scheduledDate,
       scheduledTime,
@@ -330,11 +335,14 @@ export async function PATCH(req: NextRequest) {
     // Only Admins may directly mutate paymentStatus or dispatch fields on a booking
     if (isAdmin) {
       if (paymentStatus) updateData.paymentStatus = paymentStatus;
+      if (clientId !== undefined) updateData.clientId = clientId || null;
       if (clientName !== undefined) updateData.clientName = clientName;
       if (clientEmail !== undefined) updateData.clientEmail = clientEmail;
       if (clientPhone !== undefined) updateData.clientPhone = clientPhone;
       if (address !== undefined) updateData.address = address;
+      if (categoryId !== undefined) updateData.categoryId = categoryId || null;
       if (serviceTitle !== undefined) updateData.serviceTitle = serviceTitle;
+      if (artisanId !== undefined) updateData.artisanId = artisanId;
       if (artisanName !== undefined) updateData.artisanName = artisanName;
       if (scheduledDate !== undefined) updateData.scheduledDate = scheduledDate;
       if (scheduledTime !== undefined) updateData.scheduledTime = scheduledTime;

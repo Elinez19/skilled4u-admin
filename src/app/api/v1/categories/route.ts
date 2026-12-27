@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { requireAdmin } from "@/lib/auth-guard";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
@@ -167,14 +167,29 @@ export async function DELETE(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
-    if (!id) {
+    const idsParam = searchParams.get("ids");
+    const targetIds = idsParam
+      ? idsParam
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : id
+        ? [id]
+        : [];
+
+    if (targetIds.length === 0) {
       return NextResponse.json(
-        { error: "Category id is required" },
+        { error: "Category id or ids is required" },
         { status: 400 }
       );
     }
-    await db.delete(categories).where(eq(categories.id, id));
-    return NextResponse.json({ success: true });
+
+    if (targetIds.length === 1) {
+      await db.delete(categories).where(eq(categories.id, targetIds[0]));
+    } else {
+      await db.delete(categories).where(inArray(categories.id, targetIds));
+    }
+    return NextResponse.json({ success: true, deletedIds: targetIds });
   } catch (error) {
     console.error("DELETE /api/v1/categories error:", error);
     return NextResponse.json(

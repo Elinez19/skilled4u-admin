@@ -3,7 +3,15 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { BookingRow } from "@/db/schema";
-import type { BookingFormData } from "@/components/admin/bookings/types";
+import type {
+  BookingFormData,
+  BookingModalValues,
+} from "@/components/admin/bookings/types";
+
+export interface BookingActionResult {
+  ok: boolean;
+  message: string;
+}
 
 export interface UseBookingsDispatchReturn {
   items: BookingRow[];
@@ -15,15 +23,19 @@ export interface UseBookingsDispatchReturn {
   updateBookingFields: (
     id: string,
     patch: { status?: string; paymentStatus?: string }
-  ) => Promise<void>;
-  deleteBooking: (id: string, onDeleted?: () => void) => Promise<void>;
+  ) => Promise<BookingActionResult>;
+  deleteBooking: (
+    id: string,
+    onDeleted?: () => void
+  ) => Promise<BookingActionResult>;
+  saveBookingRecord: (values: BookingModalValues) => Promise<BookingActionResult>;
   saveBooking: (
     formData: BookingFormData,
     editingId: string | null,
     editingCode: string | null
   ) => Promise<boolean>;
-  batchComplete: (selectedIds: string[]) => void;
-  batchDelete: (selectedIds: string[]) => void;
+  batchComplete: (selectedIds: string[]) => Promise<BookingActionResult>;
+  batchDelete: (selectedIds: string[]) => Promise<BookingActionResult>;
 }
 
 export function useBookingsDispatch(
@@ -44,7 +56,7 @@ export function useBookingsDispatch(
     async (
       id: string,
       patch: { status?: string; paymentStatus?: string }
-    ) => {
+    ): Promise<BookingActionResult> => {
       setBusyId(id);
       try {
         const res = await fetch("/api/v1/bookings", {
@@ -54,16 +66,20 @@ export function useBookingsDispatch(
         });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          notifySaved(
-            `Error: ${json?.error || "Failed to update booking dispatch"}`
-          );
-          return;
+          const msg = json?.error || "Failed to update booking";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
         }
         setItems((prev) => prev.map((b) => (b.id === id ? json.data : b)));
         router.refresh();
-        notifySaved("Booking dispatch updated");
+        const msg = patch.status
+          ? `Booking marked ${patch.status.replace(/_/g, " ")}`
+          : "Booking updated";
+        notifySaved(msg);
+        return { ok: true, message: msg };
       } catch {
         notifySaved("Error: Network error while updating booking");
+        return { ok: false, message: "Network error while updating booking" };
       } finally {
         setBusyId(null);
       }
@@ -72,30 +88,95 @@ export function useBookingsDispatch(
   );
 
   const deleteBooking = useCallback(
-    async (id: string, onDeleted?: () => void) => {
+    async (
+      id: string,
+      onDeleted?: () => void
+    ): Promise<BookingActionResult> => {
       setBusyId(id);
       try {
-        const res = await fetch(`/api/v1/bookings?id=${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        });
+        const res = await fetch(
+          `/api/v1/bookings?id=${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          notifySaved(
-            `Error: ${json?.error || "Failed to delete booking"}`
-          );
-          return;
+          const msg = json?.error || "Failed to delete booking";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
         }
         setItems((prev) => prev.filter((b) => b.id !== id));
         onDeleted?.();
         router.refresh();
-        notifySaved("Booking removed from queue");
+        notifySaved("Booking removed");
+        return { ok: true, message: "Booking removed" };
       } catch {
         notifySaved("Error: Network error while deleting booking");
+        return { ok: false, message: "Network error while deleting booking" };
       } finally {
         setBusyId(null);
       }
     },
     [notifySaved, router]
+  );
+
+  const saveBookingRecord = useCallback(
+    async (values: BookingModalValues): Promise<BookingActionResult> => {
+      setSaving(true);
+      try {
+        const isEdit = Boolean(values.editingId);
+        const payload = {
+          ...(isEdit ? { id: values.editingId, status: values.status } : {}),
+          clientId: values.clientId || null,
+          clientName: values.clientName.trim(),
+          clientEmail: values.clientEmail.trim(),
+          clientPhone: values.clientPhone.trim(),
+          categoryId: values.categoryId || null,
+          serviceTitle: values.serviceTitle.trim(),
+          artisanId: values.artisanId,
+          artisanName: values.artisanName.trim(),
+          address: values.address.trim(),
+          scheduledDate: values.scheduledDate,
+          scheduledTime: values.scheduledTime.trim(),
+          agreedAmount: Number(values.agreedAmount),
+        };
+
+        const res = await fetch("/api/v1/bookings", {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: json?.error || "Failed to save booking",
+          };
+        }
+
+        if (isEdit) {
+          setItems((prev) =>
+            prev.map((b) => (b.id === values.editingId ? json.data : b))
+          );
+          router.refresh();
+          return {
+            ok: true,
+            message: `Updated booking ${json.data.bookingCode}`,
+          };
+        }
+
+        setItems((prev) => [json.data, ...prev]);
+        router.refresh();
+        return {
+          ok: true,
+          message: `Created booking ${json.data.bookingCode} for ${values.clientName}`,
+        };
+      } catch {
+        return { ok: false, message: "Network error while saving booking" };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
   );
 
   const saveBooking = useCallback(
@@ -179,8 +260,10 @@ export function useBookingsDispatch(
   );
 
   const batchComplete = useCallback(
-    async (selectedIds: string[]) => {
-      if (selectedIds.length === 0) return;
+    async (selectedIds: string[]): Promise<BookingActionResult> => {
+      if (selectedIds.length === 0) {
+        return { ok: false, message: "No bookings selected" };
+      }
       let succeeded = 0;
       const updatedMap = new Map<string, BookingRow>();
 
@@ -205,18 +288,21 @@ export function useBookingsDispatch(
         setItems((prev) => prev.map((b) => updatedMap.get(b.id) ?? b));
         router.refresh();
       }
-      notifySaved(
+      const msg =
         succeeded === selectedIds.length
           ? `Marked ${succeeded} booking(s) as completed`
-          : `Completed ${succeeded}/${selectedIds.length} booking(s)`
-      );
+          : `Completed ${succeeded}/${selectedIds.length} booking(s)`;
+      notifySaved(msg);
+      return { ok: succeeded > 0, message: msg };
     },
     [notifySaved, router]
   );
 
   const batchDelete = useCallback(
-    async (selectedIds: string[]) => {
-      if (selectedIds.length === 0) return;
+    async (selectedIds: string[]): Promise<BookingActionResult> => {
+      if (selectedIds.length === 0) {
+        return { ok: false, message: "No bookings selected" };
+      }
       try {
         const res = await fetch(
           `/api/v1/bookings?ids=${encodeURIComponent(selectedIds.join(","))}`,
@@ -224,19 +310,21 @@ export function useBookingsDispatch(
         );
         const json = await res.json().catch(() => ({}));
         if (!res.ok) {
-          notifySaved(
-            `Error: ${json?.error || "Failed to delete selected bookings"}`
-          );
-          return;
+          const msg = json?.error || "Failed to delete selected bookings";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
         }
         const deletedIds: string[] = Array.isArray(json?.deletedIds)
           ? json.deletedIds
           : selectedIds;
         setItems((prev) => prev.filter((b) => !deletedIds.includes(b.id)));
         router.refresh();
-        notifySaved(`Removed ${deletedIds.length} booking record(s)`);
+        const msg = `Removed ${deletedIds.length} booking record(s)`;
+        notifySaved(msg);
+        return { ok: true, message: msg };
       } catch {
         notifySaved("Error: Network error while deleting bookings");
+        return { ok: false, message: "Network error while deleting bookings" };
       }
     },
     [notifySaved, router]
@@ -251,6 +339,7 @@ export function useBookingsDispatch(
     notifySaved,
     updateBookingFields,
     deleteBooking,
+    saveBookingRecord,
     saveBooking,
     batchComplete,
     batchDelete,

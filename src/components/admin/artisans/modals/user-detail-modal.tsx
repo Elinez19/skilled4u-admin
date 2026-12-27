@@ -345,9 +345,10 @@ function ConnectedBookingsBlock({
       ) : (
         <div className="divide-y divide-surface-frost">
           {bookings.slice(0, 4).map((bk) => (
-            <div
+            <Link
               key={bk.id}
-              className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0"
+              href={`/admin/bookings?booking=${encodeURIComponent(bk.id)}`}
+              className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 rounded-xl hover:bg-surface-pearl/70 transition-colors"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -363,7 +364,7 @@ function ConnectedBookingsBlock({
                 </p>
               </div>
               <AdminStatusPill status={bk.status} />
-            </div>
+            </Link>
           ))}
         </div>
       )}

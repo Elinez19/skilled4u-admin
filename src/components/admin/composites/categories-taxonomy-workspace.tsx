@@ -12,4 +12,6 @@ export * from "@/components/admin/categories/constants";
 export * from "@/components/admin/categories/category-cards-grid";
 export * from "@/components/admin/categories/category-taxonomy-form";
 export * from "@/components/admin/categories/categories-table";
+export * from "@/components/admin/categories/modals/service-form-modal";
+export * from "@/components/admin/categories/modals/service-detail-modal";
 export * from "@/components/admin/categories/categories-taxonomy-workspace";

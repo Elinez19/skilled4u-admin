@@ -7,7 +7,13 @@ import { buildInitialServices } from "@/components/admin/categories/constants";
 import type {
   BookableServiceRecord,
   CategoryFormData,
+  ServiceFormValues,
 } from "@/components/admin/categories/types";
+
+export interface CategoryActionResult {
+  ok: boolean;
+  message: string;
+}
 
 export interface UseCategoriesTaxonomyReturn {
   items: CategoryRow[];
@@ -17,13 +23,17 @@ export interface UseCategoriesTaxonomyReturn {
   saving: boolean;
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
+  saveCategory: (values: ServiceFormValues) => Promise<CategoryActionResult>;
   saveCategoryOrService: (formData: CategoryFormData) => Promise<boolean>;
-  toggleCategoryActive: (cat: CategoryRow) => Promise<void>;
-  deleteCategory: (id: string, onDeleted?: () => void) => Promise<void>;
+  toggleCategoryActive: (cat: CategoryRow) => Promise<CategoryActionResult>;
+  deleteCategory: (id: string, onDeleted?: () => void) => Promise<CategoryActionResult>;
   toggleServiceStatus: (id: string) => void;
   deleteService: (id: string, onDeleted?: () => void) => void;
-  batchToggleCategoryActive: (ids: string[], nextActive: boolean) => void;
-  batchDeleteCategories: (ids: string[]) => void;
+  batchToggleCategoryActive: (
+    ids: string[],
+    nextActive: boolean
+  ) => Promise<CategoryActionResult>;
+  batchDeleteCategories: (ids: string[]) => Promise<CategoryActionResult>;
   batchDeleteServices: (ids: string[]) => void;
 }
 
@@ -221,43 +231,120 @@ export function useCategoriesTaxonomy(
     [items, notifySaved, router]
   );
 
-  const toggleCategoryActive = useCallback(
-    async (cat: CategoryRow) => {
-      const nextActive = !cat.isActive;
-      setItems((prev) =>
-        prev.map((c) => (c.id === cat.id ? { ...c, isActive: nextActive } : c))
-      );
+  const saveCategory = useCallback(
+    async (values: ServiceFormValues): Promise<CategoryActionResult> => {
+      setSaving(true);
       try {
-        await fetch("/api/v1/categories", {
+        const parsedSubs = values.subServices
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const isActive = values.visibility === "active";
+        const isEdit = Boolean(values.editingId);
+
+        const res = await fetch("/api/v1/categories", {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(isEdit ? { id: values.editingId } : {}),
+            title: values.title.trim(),
+            description: values.description.trim(),
+            basePrice: Number(values.basePrice),
+            subServices: parsedSubs,
+            isActive,
+            ...(isEdit ? {} : { isPopular: true }),
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to save service category",
+          };
+        }
+
+        const { data } = await res.json();
+        if (isEdit) {
+          setItems((prev) =>
+            prev.map((c) => (c.id === values.editingId ? data : c))
+          );
+          router.refresh();
+          return { ok: true, message: `Updated "${data.title}"` };
+        }
+
+        setItems((prev) => [...prev, data]);
+        router.refresh();
+        return { ok: true, message: `Created "${data.title}"` };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
+  );
+
+  const toggleCategoryActive = useCallback(
+    async (cat: CategoryRow): Promise<CategoryActionResult> => {
+      const nextActive = !cat.isActive;
+      try {
+        const res = await fetch("/api/v1/categories", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: cat.id, isActive: nextActive }),
         });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to update service status",
+          };
+        }
+        const { data } = await res.json();
+        setItems((prev) => prev.map((c) => (c.id === cat.id ? data : c)));
         router.refresh();
+        return {
+          ok: true,
+          message: `${cat.title} marked ${nextActive ? "Active" : "Hidden"}`,
+        };
       } catch {
-        // Optimistically updated
+        return { ok: false, message: "Network error updating service" };
       }
-      notifySaved(`${cat.title} marked ${nextActive ? "Active" : "Hidden"}`);
     },
-    [notifySaved, router]
+    [router]
   );
 
   const deleteCategory = useCallback(
-    async (id: string, onDeleted?: () => void) => {
-      setItems((prev) => prev.filter((c) => c.id !== id));
-      setServices((prev) => prev.filter((s) => s.categoryId !== id));
-      onDeleted?.();
+    async (
+      id: string,
+      onDeleted?: () => void
+    ): Promise<CategoryActionResult> => {
       try {
-        await fetch(`/api/v1/categories?id=${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        });
+        const res = await fetch(
+          `/api/v1/categories?id=${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to delete service category",
+          };
+        }
+        setItems((prev) => prev.filter((c) => c.id !== id));
+        setServices((prev) => prev.filter((s) => s.categoryId !== id));
+        onDeleted?.();
         router.refresh();
+        return { ok: true, message: "Service category removed" };
       } catch {
-        // Optimistically removed
+        return { ok: false, message: "Network error deleting service" };
       }
-      notifySaved("Category removed from catalog");
     },
-    [notifySaved, router]
+    [router]
   );
 
   const toggleServiceStatus = useCallback(
@@ -284,25 +371,63 @@ export function useCategoriesTaxonomy(
   );
 
   const batchToggleCategoryActive = useCallback(
-    (ids: string[], nextActive: boolean) => {
-      setItems((prev) =>
-        prev.map((c) => (ids.includes(c.id) ? { ...c, isActive: nextActive } : c))
-      );
-      notifySaved(
-        `Marked ${ids.length} category(ies) ${nextActive ? "active" : "hidden"}`
-      );
+    async (
+      ids: string[],
+      nextActive: boolean
+    ): Promise<CategoryActionResult> => {
+      let updatedCount = 0;
+      const updatedMap = new Map<string, CategoryRow>();
+      for (const id of ids) {
+        try {
+          const res = await fetch("/api/v1/categories", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, isActive: nextActive }),
+          });
+          if (res.ok) {
+            const { data } = await res.json();
+            updatedMap.set(id, data);
+            updatedCount++;
+          }
+        } catch {
+          // Continue remaining
+        }
+      }
+      if (updatedMap.size > 0) {
+        setItems((prev) => prev.map((c) => updatedMap.get(c.id) ?? c));
+        router.refresh();
+      }
+      return {
+        ok: updatedCount > 0,
+        message: `Updated ${updatedCount} service(s) to ${nextActive ? "Active" : "Hidden"}`,
+      };
     },
-    [notifySaved]
+    [router]
   );
 
   const batchDeleteCategories = useCallback(
-    (ids: string[]) => {
-      const count = ids.length;
-      setItems((prev) => prev.filter((c) => !ids.includes(c.id)));
-      setServices((prev) => prev.filter((s) => !ids.includes(s.categoryId)));
-      notifySaved(`Removed ${count} category(ies)`);
+    async (ids: string[]): Promise<CategoryActionResult> => {
+      try {
+        const res = await fetch(
+          `/api/v1/categories?ids=${encodeURIComponent(ids.join(","))}`,
+          { method: "DELETE" }
+        );
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to delete selected services",
+          };
+        }
+        setItems((prev) => prev.filter((c) => !ids.includes(c.id)));
+        setServices((prev) => prev.filter((s) => !ids.includes(s.categoryId)));
+        router.refresh();
+        return { ok: true, message: `Removed ${ids.length} service(s)` };
+      } catch {
+        return { ok: false, message: "Network error removing services" };
+      }
     },
-    [notifySaved]
+    [router]
   );
 
   const batchDeleteServices = useCallback(
@@ -322,6 +447,7 @@ export function useCategoriesTaxonomy(
     saving,
     savedBanner,
     notifySaved,
+    saveCategory,
     saveCategoryOrService,
     toggleCategoryActive,
     deleteCategory,
