@@ -138,6 +138,8 @@ export const auth = betterAuth({
     "http://127.0.0.1:3001",
     "http://localhost:8081",
     "exp://127.0.0.1:8081",
+    "exp://*",
+    "exps://*",
     "https://backend.skilled4u.com",
     "https://skilled4u.com",
     "https://www.skilled4u.com",

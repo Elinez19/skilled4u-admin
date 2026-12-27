@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse, connection } from "next/server";
+import { NextRequest, NextResponse, after, connection } from "next/server";
 import { protectAuthLogin } from "@/lib/arcjet";
 import {
   completeGoogleAuthentication,
@@ -14,8 +14,194 @@ function isMobileDeepLinkUrl(url: string | null | undefined): boolean {
     url.startsWith("skilled4uapp://") ||
     url.startsWith("skilled4u-artisan://") ||
     url.startsWith("skilled4u-customer://") ||
-    url.startsWith("exp://")
+    url.startsWith("exp://") ||
+    url.startsWith("exps://")
   );
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function shouldUseHtmlDeepLinkHandoff(req: NextRequest): boolean {
+  const ua = req.headers.get("user-agent") || "";
+  // Android Chrome Custom Tabs frequently stalls on bare HTTP 302 redirects to custom URL schemes
+  // after cross-origin OAuth hops (leaving the tab frozen on accounts.google.com).
+  // Serving a lightweight 200 OK HTML handoff page commits the navigation immediately,
+  // auto-triggers the deep link, and provides a 1-tap button with a real user gesture as fallback.
+  // iOS ASWebAuthenticationSession intercepts 302 custom-scheme redirects natively without flicker.
+  return /android/i.test(ua);
+}
+
+function buildMobileDeepLinkResponse(
+  req: NextRequest,
+  deepLinkUrl: string,
+  options: {
+    status: "success" | "error";
+    title: string;
+    subtitle: string;
+    buttonLabel?: string;
+  }
+): NextResponse {
+  if (!shouldUseHtmlDeepLinkHandoff(req)) {
+    return NextResponse.redirect(deepLinkUrl, { status: 302 });
+  }
+
+  const safeHref = escapeHtml(deepLinkUrl);
+  const safeTitle = escapeHtml(options.title);
+  const safeSubtitle = escapeHtml(options.subtitle);
+  const safeButtonLabel = escapeHtml(
+    options.buttonLabel || "Return to Skilled4U"
+  );
+  const jsDeepLink = JSON.stringify(deepLinkUrl).replace(/</g, "\\u003c");
+  const isError = options.status === "error";
+  const badgeBg = isError ? "#FEF2F2" : "#EFF6FF";
+  const badgeColor = isError ? "#DC2626" : "#1664F6";
+  const badgeText = isError ? "Sign-In Notice" : "Google Verified";
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>${safeTitle} — Skilled4U</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        background: linear-gradient(160deg, #eff6ff 0%, #dbeafe 50%, #e0f2fe 100%);
+        color: #071a38;
+      }
+      .card {
+        width: 100%;
+        max-width: 390px;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1.5px solid #bfdbfe;
+        border-radius: 28px;
+        padding: 32px 24px 28px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(15, 50, 120, 0.12);
+      }
+      .logo {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 56px;
+        height: 56px;
+        border-radius: 18px;
+        background: linear-gradient(180deg, #478bff 0%, #1664f6 60%, #0a35c7 100%);
+        color: #ffffff;
+        font-size: 22px;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        margin-bottom: 16px;
+        box-shadow: 0 10px 24px rgba(22, 100, 246, 0.28);
+      }
+      .badge {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: ${badgeBg};
+        color: ${badgeColor};
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        margin-bottom: 12px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 21px;
+        line-height: 1.3;
+        font-weight: 800;
+        color: #071a38;
+      }
+      p {
+        margin: 0 0 24px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: #4b6587;
+      }
+      .btn {
+        display: block;
+        width: 100%;
+        padding: 15px 20px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #478bff 0%, #1664f6 55%, #0a35c7 100%);
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        text-decoration: none;
+        box-shadow: 0 10px 24px rgba(22, 100, 246, 0.28);
+      }
+      .hint {
+        margin-top: 16px;
+        margin-bottom: 0;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="logo">S4</div>
+      <div><span class="badge">${badgeText}</span></div>
+      <h1>${safeTitle}</h1>
+      <p>${safeSubtitle}</p>
+      <a id="return-app-btn" class="btn" href="${safeHref}">${safeButtonLabel}</a>
+      <p id="fallback-hint" class="hint">
+        If Skilled4U didn&apos;t open automatically, tap the button above.
+      </p>
+    </main>
+    <script>
+      (function () {
+        var target = ${jsDeepLink};
+        try {
+          window.location.replace(target);
+        } catch (e) {
+          window.location.href = target;
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+
+  return new NextResponse(html, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store, no-cache, must-revalidate, private",
+      Pragma: "no-cache",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
+function scheduleOAuthBackgroundTask(task: () => Promise<void>) {
+  try {
+    after(async () => {
+      try {
+        await task();
+      } catch (err) {
+        console.error("Google OAuth background task error:", err);
+      }
+    });
+  } catch {
+    void task().catch((err) => {
+      console.error("Google OAuth background task fallback error:", err);
+    });
+  }
 }
 
 function redirectWithOAuthError(
@@ -33,8 +219,16 @@ function redirectWithOAuthError(
     if (options?.message) {
       deepLinkUrl.searchParams.set("error_description", options.message);
     }
-    const response = NextResponse.redirect(deepLinkUrl.toString(), {
-      status: 302,
+    const response = buildMobileDeepLinkResponse(req, deepLinkUrl.toString(), {
+      status: "error",
+      title:
+        errorCode === "google_cancelled"
+          ? "Google Sign-In Cancelled"
+          : "Could Not Complete Sign-In",
+      subtitle:
+        options?.message ||
+        "Tap below to return to the Skilled4U app and try again.",
+      buttonLabel: "Return to Skilled4U",
     });
     response.cookies.delete(GOOGLE_OAUTH_STATE_COOKIE);
     return response;
@@ -67,9 +261,6 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const blocked = await protectAuthLogin(req);
-    if (blocked) return blocked;
-
     const { searchParams } = req.nextUrl;
     const oauthError = searchParams.get("error");
     const code = searchParams.get("code");
@@ -78,6 +269,18 @@ export async function GET(req: NextRequest) {
 
     const stateCheck = verifyOAuthStatePayload(stateCookie, queryState);
     const mobileCallback = stateCheck.ok ? stateCheck.payload.callbackUrl : null;
+
+    // Rate-limit invalid/unauthenticated callback hits without double-counting valid OAuth sessions
+    // that already passed protectAuthLogin on GET /v1/auth/google.
+    if (!stateCheck.ok) {
+      const blocked = await protectAuthLogin(req);
+      if (blocked) {
+        return redirectWithOAuthError(req, "rate_limited", {
+          message: "Too many sign-in attempts. Please wait a minute and try again.",
+          callbackUrl: mobileCallback,
+        });
+      }
+    }
 
     if (oauthError) {
       return redirectWithOAuthError(req, "google_cancelled", {
@@ -173,6 +376,7 @@ export async function GET(req: NextRequest) {
       requestedRole: statePayload.role,
       ipAddress,
       userAgent,
+      scheduleBackgroundTask: scheduleOAuthBackgroundTask,
       tokens: {
         accessToken: tokenData.access_token,
         refreshToken: tokenData.refresh_token,
@@ -214,19 +418,23 @@ export async function GET(req: NextRequest) {
     const targetCallback = statePayload.callbackUrl || "/admin";
     const isMobileDeepLink = isMobileDeepLinkUrl(targetCallback);
 
-    let redirectDestination: string;
+    let response: NextResponse;
     if (isMobileDeepLink) {
       const deepLinkUrl = new URL(targetCallback);
       deepLinkUrl.searchParams.set("token", authResult.rawToken);
       deepLinkUrl.searchParams.set("role", authResult.sessionPolicy.role);
-      redirectDestination = deepLinkUrl.toString();
+      response = buildMobileDeepLinkResponse(req, deepLinkUrl.toString(), {
+        status: "success",
+        title: `Welcome, ${authResult.user.name}!`,
+        subtitle: "Your Google account is verified. Returning you to the Skilled4U app…",
+        buttonLabel: "Open Skilled4U App",
+      });
     } else {
-      redirectDestination = new URL(targetCallback, req.url).toString();
+      const redirectDestination = new URL(targetCallback, req.url).toString();
+      response = NextResponse.redirect(redirectDestination, {
+        status: 302,
+      });
     }
-
-    const response = NextResponse.redirect(redirectDestination, {
-      status: 302,
-    });
 
     const isHttps = req.nextUrl.protocol === "https:";
     response.cookies.delete(GOOGLE_OAUTH_STATE_COOKIE);

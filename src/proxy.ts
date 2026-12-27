@@ -22,6 +22,7 @@ function isTrustedOrigin(origin: string): boolean {
   return (
     ALLOWED_ORIGINS.has(origin) ||
     origin.startsWith("exp://") ||
+    origin.startsWith("exps://") ||
     origin.startsWith("skilled4u://") ||
     origin.startsWith("skilled4uapp://")
   );

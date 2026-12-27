@@ -101,6 +101,7 @@ export function sanitizeOAuthCallbackUrl(
     "skilled4u-artisan://",
     "skilled4u-customer://",
     "exp://",
+    "exps://",
   ];
   if (allowedSchemes.some((scheme) => trimmed.startsWith(scheme))) {
     return trimmed;
@@ -559,6 +560,7 @@ export async function completeGoogleAuthentication(params: {
   requestedRole?: "client" | "artisan";
   ipAddress: string;
   userAgent: string;
+  scheduleBackgroundTask?: (task: () => Promise<void>) => void;
   tokens?: {
     accessToken?: string;
     refreshToken?: string;
@@ -590,8 +592,15 @@ export async function completeGoogleAuthentication(params: {
       error: string;
     }
 > {
-  const { profile, portal, requestedRole = "client", ipAddress, userAgent, tokens } =
-    params;
+  const {
+    profile,
+    portal,
+    requestedRole = "client",
+    ipAddress,
+    userAgent,
+    scheduleBackgroundTask,
+    tokens,
+  } = params;
   const email = profile.email.toLowerCase().trim();
 
   if (!profile.emailVerified) {
@@ -755,15 +764,30 @@ export async function completeGoogleAuthentication(params: {
       });
     }
 
-    await sendWelcomeOnboardingEmail({
-      to: existingUser.email,
-      name: existingUser.name,
-      role: safeMobileRole,
-      city: existingUser.city || "Abuja (Wuse II)",
-      ...(safeMobileRole === "artisan"
-        ? { trade: "General Skilled Specialist" }
-        : {}),
-    });
+    const sendWelcome = async () => {
+      try {
+        await sendWelcomeOnboardingEmail({
+          to: existingUser.email,
+          name: existingUser.name,
+          role: safeMobileRole,
+          city: existingUser.city || "Abuja (Wuse II)",
+          ...(safeMobileRole === "artisan"
+            ? { trade: "General Skilled Specialist" }
+            : {}),
+        });
+      } catch (emailErr) {
+        console.error(
+          "Failed to send Google OAuth welcome email:",
+          emailErr
+        );
+      }
+    };
+
+    if (scheduleBackgroundTask) {
+      scheduleBackgroundTask(sendWelcome);
+    } else {
+      await sendWelcome();
+    }
   }
 
   // 5. Upsert the Google OAuth account record in `account` table

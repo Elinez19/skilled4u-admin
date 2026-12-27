@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse, connection } from "next/server";
+import { NextRequest, NextResponse, after, connection } from "next/server";
 import { z } from "zod";
 import { protectAuthLogin } from "@/lib/arcjet";
 import {
@@ -6,9 +6,38 @@ import {
   createOAuthStatePayload,
   GOOGLE_OAUTH_STATE_COOKIE,
   resolveGoogleRedirectUri,
+  sanitizeOAuthCallbackUrl,
   verifyGoogleIdToken,
   type GoogleOAuthPortal,
 } from "@/lib/google-oauth";
+
+function isMobileDeepLink(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith("skilled4u://") ||
+    url.startsWith("skilled4uapp://") ||
+    url.startsWith("skilled4u-artisan://") ||
+    url.startsWith("skilled4u-customer://") ||
+    url.startsWith("exp://") ||
+    url.startsWith("exps://")
+  );
+}
+
+function scheduleOAuthBackgroundTask(task: () => Promise<void>) {
+  try {
+    after(async () => {
+      try {
+        await task();
+      } catch (err) {
+        console.error("Google OAuth background task error:", err);
+      }
+    });
+  } catch {
+    void task().catch((err) => {
+      console.error("Google OAuth background task fallback error:", err);
+    });
+  }
+}
 
 const googlePostSchema = z.object({
   idToken: z.string().min(20, "Google idToken is required"),
@@ -32,7 +61,22 @@ export async function GET(req: NextRequest) {
   }
 
   const blocked = await protectAuthLogin(req);
-  if (blocked) return blocked;
+  if (blocked) {
+    const requestedCallback = sanitizeOAuthCallbackUrl(
+      req.nextUrl.searchParams.get("callbackUrl"),
+      "mobile"
+    );
+    if (isMobileDeepLink(requestedCallback)) {
+      const deepLinkUrl = new URL(requestedCallback);
+      deepLinkUrl.searchParams.set("error", "rate_limited");
+      deepLinkUrl.searchParams.set(
+        "error_description",
+        "Too many Google sign-in attempts. Please wait a minute and try again."
+      );
+      return NextResponse.redirect(deepLinkUrl.toString(), { status: 302 });
+    }
+    return blocked;
+  }
 
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
@@ -195,6 +239,7 @@ export async function POST(req: NextRequest) {
       requestedRole,
       ipAddress,
       userAgent,
+      scheduleBackgroundTask: scheduleOAuthBackgroundTask,
       tokens: {
         accessToken,
         idToken,
