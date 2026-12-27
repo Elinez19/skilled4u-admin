@@ -4,6 +4,7 @@ import * as React from "react";
 import { ShieldCheck } from "lucide-react";
 import { AdminFormModal } from "@/components/admin/ui/admin-form-modal";
 import {
+  AdminCreatableSelectField,
   AdminSelectField,
   AdminTextareaField,
   AdminTextField,
@@ -16,6 +17,7 @@ export interface ArtisanKycModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   artisan: ArtisanRow | null;
+  bankOptions: string[];
   saving: boolean;
   onSubmit: (
     artisanId: string,
@@ -46,11 +48,17 @@ function ArtisanKycModalInner({
   open,
   onOpenChange,
   artisan,
+  bankOptions,
   saving,
   onSubmit,
 }: ArtisanKycModalProps) {
   const [values, setValues] = React.useState<ArtisanKycReviewValues>(() =>
     buildInitialKyc(artisan)
+  );
+
+  const bankSelectOptions = React.useMemo(
+    () => bankOptions.map((b) => ({ id: b, label: b })),
+    [bankOptions]
   );
 
   if (!artisan) return null;
@@ -92,13 +100,16 @@ function ArtisanKycModalInner({
             }
             hint="Masked automatically if your role has limited KYC visibility."
           />
-          <AdminTextField
+          <AdminCreatableSelectField
             label="Payout Bank Name"
-            placeholder="e.g. Access Bank"
+            options={bankSelectOptions}
             value={values.bankName}
-            onChange={(e) =>
-              setValues((prev) => ({ ...prev, bankName: e.target.value }))
+            onChange={(bankName) =>
+              setValues((prev) => ({ ...prev, bankName }))
             }
+            placeholder="Select payout bank..."
+            customOptionLabel="+ Enter another bank..."
+            customInputPlaceholder="Enter bank name"
           />
         </div>
 

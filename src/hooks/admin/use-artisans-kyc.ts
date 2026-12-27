@@ -3,10 +3,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ArtisanRow, UserRow } from "@/db/schema";
-import {
-  INITIAL_ADMINS,
-  INITIAL_CUSTOMERS,
-} from "@/components/admin/artisans/constants";
 import type {
   AdminAccountStatus,
   AdminFormValues,
@@ -76,9 +72,6 @@ export function useArtisansKyc(
 
   const hydratedCustomers = useMemo<CustomerRecord[]>(() => {
     const clientUsers = initialUsers.filter((u) => u.role === "client");
-    if (clientUsers.length === 0 && initialUsers.length === 0) {
-      return INITIAL_CUSTOMERS;
-    }
     return clientUsers.map((u) => {
       const isSuspended = u.accountStatus === "suspended" || Boolean(u.banned);
       const resolvedStatus: CustomerAccountStatus = isSuspended
@@ -96,8 +89,8 @@ export function useArtisansKyc(
         id: u.id,
         name: u.name,
         email: u.email,
-        phone: u.phone || "+234 803 550 1920",
-        city: u.city || "Abuja (Wuse II)",
+        phone: u.phone || "",
+        city: u.city || "",
         bookingsCount: count,
         status: resolvedStatus,
         joinedAt: u.createdAt
@@ -106,7 +99,7 @@ export function useArtisansKyc(
               day: "2-digit",
               year: "numeric",
             })
-          : "2026",
+          : "",
         banned: Boolean(u.banned),
       };
     });
@@ -114,9 +107,6 @@ export function useArtisansKyc(
 
   const hydratedAdmins = useMemo<AdminRecord[]>(() => {
     const adminUsers = initialUsers.filter((u) => u.role === "admin");
-    if (adminUsers.length === 0 && initialUsers.length === 0) {
-      return INITIAL_ADMINS;
-    }
     return adminUsers.map((u) => {
       const isSuspended = u.accountStatus === "suspended" || Boolean(u.banned);
       const resolvedStatus: AdminAccountStatus = isSuspended
@@ -144,11 +134,9 @@ export function useArtisansKyc(
         id: u.id,
         name: u.name,
         email: u.email,
-        phone: u.phone || "+234 803 550 1920",
-        roleTitle: u.adminRoleTitle || "Operations Administrator",
-        permissions:
-          u.adminPermissions ||
-          "User verification, booking dispatch & escrow support",
+        phone: u.phone || "",
+        roleTitle: u.adminRoleTitle || "",
+        permissions: u.adminPermissions || "",
         adminScope: scope,
         status: resolvedStatus,
         mustChangePassword: Boolean(u.mustChangePassword),

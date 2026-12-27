@@ -4,6 +4,7 @@ import * as React from "react";
 import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { AdminFormModal } from "@/components/admin/ui/admin-form-modal";
 import {
+  AdminCreatableSelectField,
   AdminSelectField,
   AdminTextField,
 } from "@/components/admin/ui/admin-form-controls";
@@ -19,11 +20,15 @@ export interface AdminFormModalComponentProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingAdmin: AdminRecord | null;
+  roleTitleOptions: string[];
   saving: boolean;
   onSubmit: (values: AdminFormValues) => Promise<boolean>;
 }
 
-function buildInitialAdmin(editingAdmin: AdminRecord | null): AdminFormValues {
+function buildInitialAdmin(
+  editingAdmin: AdminRecord | null,
+  roleTitleOptions: string[]
+): AdminFormValues {
   if (editingAdmin) {
     return {
       editingId: editingAdmin.id,
@@ -43,8 +48,8 @@ function buildInitialAdmin(editingAdmin: AdminRecord | null): AdminFormValues {
     email: "",
     phone: "+234 ",
     password: "",
-    roleTitle: "Operations Coordinator",
-    permissions: "User verification, booking dispatch & support",
+    roleTitle: roleTitleOptions[0] || "",
+    permissions: "",
     adminScope: "dispatch_support",
     status: "verified",
   };
@@ -65,15 +70,21 @@ function AdminTeamFormModalInner({
   open,
   onOpenChange,
   editingAdmin,
+  roleTitleOptions,
   saving,
   onSubmit,
 }: AdminFormModalComponentProps) {
   const [values, setValues] = React.useState<AdminFormValues>(() =>
-    buildInitialAdmin(editingAdmin)
+    buildInitialAdmin(editingAdmin, roleTitleOptions)
   );
   const [showPassword, setShowPassword] = React.useState(false);
 
   const isEditing = Boolean(editingAdmin);
+
+  const roleSelectOptions = React.useMemo(
+    () => roleTitleOptions.map((r) => ({ id: r, label: r })),
+    [roleTitleOptions]
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,13 +141,16 @@ function AdminTeamFormModalInner({
             }
             required
           />
-          <AdminTextField
+          <AdminCreatableSelectField
             label="Job Title"
-            placeholder="e.g. KYC & Dispute Lead"
+            options={roleSelectOptions}
             value={values.roleTitle}
-            onChange={(e) =>
-              setValues((prev) => ({ ...prev, roleTitle: e.target.value }))
+            onChange={(roleTitle) =>
+              setValues((prev) => ({ ...prev, roleTitle }))
             }
+            placeholder="Select job title..."
+            customOptionLabel="+ Enter new job title..."
+            customInputPlaceholder="Enter job title"
             required
           />
         </div>

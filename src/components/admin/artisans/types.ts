@@ -24,6 +24,7 @@ export interface CategoryOption {
   id: string;
   title: string;
   basePrice: number;
+  subServices: string[];
 }
 
 export interface ConnectedBookingSummary {

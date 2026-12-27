@@ -226,6 +226,115 @@ export function AdminSelectField<T extends string = string>({
   );
 }
 
+const CUSTOM_SENTINEL = "__custom__";
+
+export interface AdminCreatableSelectFieldProps {
+  label: string;
+  options: ReadonlyArray<AdminSelectOption<string>>;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  customOptionLabel?: string;
+  customInputPlaceholder?: string;
+  hint?: string;
+  required?: boolean;
+  className?: string;
+}
+
+/**
+ * Database-Driven Dropdown with Optional "+ Add New" Input
+ * Displays live database values in a clean dropdown and reveals a focused text
+ * input only when the admin chooses to enter a value not yet in the database.
+ */
+export function AdminCreatableSelectField({
+  label,
+  options,
+  value,
+  onChange,
+  placeholder = "Select an option...",
+  customOptionLabel = "+ Enter new value...",
+  customInputPlaceholder = "Type new value...",
+  hint,
+  required = false,
+  className,
+}: AdminCreatableSelectFieldProps) {
+  const selectId = React.useId();
+  const [forceCustom, setForceCustom] = React.useState(false);
+
+  const normalizedValue = value.trim();
+  const matchesExisting = options.some((opt) => opt.id === value);
+  const isCustomMode =
+    forceCustom ||
+    options.length === 0 ||
+    (normalizedValue.length > 0 && !matchesExisting);
+
+  const selectValue = isCustomMode ? CUSTOM_SENTINEL : value;
+
+  return (
+    <div className={cn("space-y-1.5 text-left", className)}>
+      <label
+        htmlFor={selectId}
+        className="block font-display text-xs sm:text-[13px] font-extrabold tracking-tight text-brand-950"
+      >
+        {label}
+      </label>
+
+      {options.length > 0 && (
+        <div className="relative">
+          <select
+            id={selectId}
+            value={selectValue}
+            required={required && !isCustomMode}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (next === CUSTOM_SENTINEL) {
+                setForceCustom(true);
+                if (matchesExisting) {
+                  onChange("");
+                }
+              } else {
+                setForceCustom(false);
+                onChange(next);
+              }
+            }}
+            className="flex h-10 w-full appearance-none rounded-xl border-2 border-brand-100 bg-surface-porcelain pl-3.5 pr-10 py-2 font-sans text-xs sm:text-sm font-semibold text-ink-primary shadow-gloss-card transition-all hover:border-brand-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-accent-sky/40 cursor-pointer"
+          >
+            <option value="" disabled={required}>
+              {placeholder}
+            </option>
+            {options.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+            <option value={CUSTOM_SENTINEL}>{customOptionLabel}</option>
+          </select>
+          <ChevronDown
+            className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-600"
+            aria-hidden="true"
+          />
+        </div>
+      )}
+
+      {isCustomMode && (
+        <input
+          id={options.length === 0 ? selectId : undefined}
+          type="text"
+          value={value}
+          required={required}
+          placeholder={customInputPlaceholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="flex h-10 w-full rounded-xl border-2 border-brand-200 bg-surface-porcelain px-3.5 py-2 font-sans text-xs sm:text-sm font-semibold text-ink-primary shadow-gloss-card transition-all placeholder:text-ink-muted focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-accent-sky/40"
+        />
+      )}
+
+      {hint && (
+        <p className="text-[11px] font-medium text-ink-secondary">{hint}</p>
+      )}
+    </div>
+  );
+}
+
 export interface AdminSelectPillsProps<T extends string = string> {
   label: string;
   options: ReadonlyArray<AdminSelectOption<T>>;

@@ -4,6 +4,7 @@ import * as React from "react";
 import { UserPlus, UserRoundPen } from "lucide-react";
 import { AdminFormModal } from "@/components/admin/ui/admin-form-modal";
 import {
+  AdminCreatableSelectField,
   AdminSelectField,
   AdminTextField,
 } from "@/components/admin/ui/admin-form-controls";
@@ -18,12 +19,14 @@ export interface CustomerFormModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingCustomer: CustomerRecord | null;
+  cityOptions: string[];
   saving: boolean;
   onSubmit: (values: CustomerFormValues) => Promise<boolean>;
 }
 
 function buildInitialCustomer(
-  editingCustomer: CustomerRecord | null
+  editingCustomer: CustomerRecord | null,
+  cityOptions: string[]
 ): CustomerFormValues {
   if (editingCustomer) {
     return {
@@ -40,7 +43,7 @@ function buildInitialCustomer(
     name: "",
     email: "",
     phone: "+234 ",
-    city: "Abuja (Wuse II)",
+    city: cityOptions[0] || "",
     status: "active",
   };
 }
@@ -48,39 +51,32 @@ function buildInitialCustomer(
 /**
  * Single-Action Modal: Add Customer or Edit Customer Profile
  */
-export function CustomerFormModal({
-  open,
-  onOpenChange,
-  editingCustomer,
-  saving,
-  onSubmit,
-}: CustomerFormModalProps) {
-  const formKey = open ? `cust-${editingCustomer?.id ?? "new"}` : "closed";
+export function CustomerFormModal(props: CustomerFormModalProps) {
+  const formKey = props.open
+    ? `cust-${props.editingCustomer?.id ?? "new"}`
+    : "closed";
 
-  return (
-    <CustomerFormModalInner
-      key={formKey}
-      open={open}
-      onOpenChange={onOpenChange}
-      editingCustomer={editingCustomer}
-      saving={saving}
-      onSubmit={onSubmit}
-    />
-  );
+  return <CustomerFormModalInner key={formKey} {...props} />;
 }
 
 function CustomerFormModalInner({
   open,
   onOpenChange,
   editingCustomer,
+  cityOptions,
   saving,
   onSubmit,
 }: CustomerFormModalProps) {
   const [values, setValues] = React.useState<CustomerFormValues>(() =>
-    buildInitialCustomer(editingCustomer)
+    buildInitialCustomer(editingCustomer, cityOptions)
   );
 
   const isEditing = Boolean(editingCustomer);
+
+  const citySelectOptions = React.useMemo(
+    () => cityOptions.map((c) => ({ id: c, label: c })),
+    [cityOptions]
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,13 +138,14 @@ function CustomerFormModalInner({
             }
             required
           />
-          <AdminTextField
+          <AdminCreatableSelectField
             label="City / Service Area"
-            placeholder="e.g. Abuja (Wuse II)"
+            options={citySelectOptions}
             value={values.city}
-            onChange={(e) =>
-              setValues((prev) => ({ ...prev, city: e.target.value }))
-            }
+            onChange={(city) => setValues((prev) => ({ ...prev, city }))}
+            placeholder="Select service area..."
+            customOptionLabel="+ Add new city / area..."
+            customInputPlaceholder="Enter city or area"
             required
           />
         </div>
@@ -159,9 +156,7 @@ function CustomerFormModalInner({
               label="Account Status"
               options={CUSTOMER_STATUS_OPTIONS}
               value={values.status}
-              onChange={(st) =>
-                setValues((prev) => ({ ...prev, status: st }))
-              }
+              onChange={(st) => setValues((prev) => ({ ...prev, status: st }))}
               hint="Choose whether this customer can actively book services or is suspended."
             />
           </div>

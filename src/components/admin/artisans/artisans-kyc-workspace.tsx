@@ -295,6 +295,45 @@ export function ArtisansKycWorkspace({
     return [];
   }, [detailTarget, bookingsByCustomer, bookingsByArtisan]);
 
+  // Live database-derived dropdown options (zero hardcoded lists)
+  const dbCityOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    for (const u of initialUsers) {
+      if (u.city?.trim()) unique.add(u.city.trim());
+    }
+    for (const c of customers) {
+      if (c.city?.trim()) unique.add(c.city.trim());
+    }
+    for (const a of artisans) {
+      if (a.city?.trim()) unique.add(a.city.trim());
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [initialUsers, customers, artisans]);
+
+  const dbBankOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    for (const a of artisans) {
+      if (a.bankName?.trim()) unique.add(a.bankName.trim());
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [artisans]);
+
+  const dbTradeOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    for (const a of artisans) {
+      if (a.trade?.trim()) unique.add(a.trade.trim());
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [artisans]);
+
+  const dbRoleTitleOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    for (const adm of admins) {
+      if (adm.roleTitle?.trim()) unique.add(adm.roleTitle.trim());
+    }
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [admins]);
+
   const activeCustomersCount = customers.filter(
     (c) => c.status === "active"
   ).length;
@@ -672,6 +711,7 @@ export function ArtisansKycWorkspace({
         open={customerModalOpen}
         onOpenChange={setCustomerModalOpen}
         editingCustomer={editingCustomer}
+        cityOptions={dbCityOptions}
         saving={saving}
         onSubmit={async (values) => {
           const result = await saveCustomer(values);
@@ -692,6 +732,8 @@ export function ArtisansKycWorkspace({
         onOpenChange={setArtisanModalOpen}
         editingArtisan={editingArtisan}
         categories={initialCategories}
+        cityOptions={dbCityOptions}
+        tradeOptions={dbTradeOptions}
         saving={saving}
         onSubmit={async (values) => {
           const result = await saveArtisan(values);
@@ -713,6 +755,7 @@ export function ArtisansKycWorkspace({
           if (!open) setKycReviewArtisan(null);
         }}
         artisan={kycReviewArtisan}
+        bankOptions={dbBankOptions}
         saving={saving}
         onSubmit={async (artisanId, values) => {
           const result = await reviewArtisanKyc(artisanId, values);
@@ -729,6 +772,7 @@ export function ArtisansKycWorkspace({
         open={adminModalOpen}
         onOpenChange={setAdminModalOpen}
         editingAdmin={editingAdmin}
+        roleTitleOptions={dbRoleTitleOptions}
         saving={saving}
         onSubmit={async (values) => {
           const result = await saveAdmin(values);

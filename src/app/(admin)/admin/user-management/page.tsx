@@ -1,8 +1,9 @@
 import { Suspense } from "react";
-import { desc } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import {
   ArtisansKycWorkspace,
   type ArtisanKycFilter,
+  type CategoryOption,
   type ConnectedBookingSummary,
   type UserDirectoryView,
 } from "@/components/admin/composites/artisans-kyc-workspace";
@@ -50,14 +51,23 @@ async function UserManagementLoader({
           id: categories.id,
           title: categories.title,
           basePrice: categories.basePrice,
+          subServices: categories.subServices,
         })
-        .from(categories),
+        .from(categories)
+        .orderBy(asc(categories.title)),
     ]);
 
   const canReviewKyc = canAdminReviewKyc(adminCtx.user);
   const sanitizedArtisans = artisanRows.map((row) =>
     sanitizeArtisanForAdmin(row, canReviewKyc)
   );
+
+  const normalizedCategories: CategoryOption[] = categoryRows.map((c) => ({
+    id: c.id,
+    title: c.title,
+    basePrice: c.basePrice,
+    subServices: Array.isArray(c.subServices) ? c.subServices : [],
+  }));
 
   const bookingCountsMap: Record<string, number> = {};
   const bookingsByCustomer: Record<string, ConnectedBookingSummary[]> = {};
@@ -93,7 +103,7 @@ async function UserManagementLoader({
     <ArtisansKycWorkspace
       initialArtisans={sanitizedArtisans}
       initialUsers={userRows}
-      initialCategories={categoryRows}
+      initialCategories={normalizedCategories}
       initialBookingCounts={bookingCountsMap}
       bookingsByCustomer={bookingsByCustomer}
       bookingsByArtisan={bookingsByArtisan}
