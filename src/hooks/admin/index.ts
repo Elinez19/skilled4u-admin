@@ -20,3 +20,4 @@ export * from "./use-reviews";
 export * from "./use-support-tickets";
 export * from "./use-admin-settings";
 export * from "./use-overview-dashboard";
+export * from "./use-table-pagination";

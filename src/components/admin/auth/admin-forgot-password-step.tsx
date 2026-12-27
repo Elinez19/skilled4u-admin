@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { ArrowLeft, ArrowRight, Loader2, Mail, ShieldAlert } from "lucide-react";
 import { AdminTextField } from "@/components/admin/ui/admin-form-controls";
 import { CtaButton } from "@/components/landing/ui/cta-button";

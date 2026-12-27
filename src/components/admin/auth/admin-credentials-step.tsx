@@ -1,6 +1,5 @@
 "use client";
-
-import * as React from "react";
+import { useEffect, useCallback, useState } from "react";
 import {
   ArrowRight,
   Eye,
@@ -38,14 +37,14 @@ export function AdminCredentialsStep({
   onSubmit,
   onForgotPassword,
 }: AdminCredentialsStepProps) {
-  const [fieldsUnlocked, setFieldsUnlocked] = React.useState(false);
+  const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
 
-  React.useEffect(() => {
+  useEffect(() => {
     setEmail("");
     setPassword("");
   }, [setEmail, setPassword]);
 
-  const unlockFields = React.useCallback(() => {
+  const unlockFields = useCallback(() => {
     if (!fieldsUnlocked) {
       setFieldsUnlocked(true);
     }
@@ -53,7 +52,6 @@ export function AdminCredentialsStep({
 
   return (
     <form onSubmit={onSubmit} autoComplete="off" className="space-y-3.5">
-      {/* Hidden decoy inputs to prevent browser password managers from auto-filling */}
       <input
         type="text"
         name="prevent_autofill_email"
@@ -72,7 +70,7 @@ export function AdminCredentialsStep({
       />
 
       <AdminTextField
-        label="Administrator Email Address"
+        label="Email Address"
         type="email"
         name="admin_portal_email_entry"
         value={email}

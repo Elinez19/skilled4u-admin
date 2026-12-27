@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
       password,
       phone,
       trade,
+      categoryId,
       city,
       hourlyRate,
       hourlyRateNumeric,
@@ -278,6 +279,10 @@ export async function POST(req: NextRequest) {
         email: resolvedEmail,
         phone: resolvedPhone,
         trade,
+        categoryId:
+          typeof categoryId === "string" && categoryId.trim()
+            ? categoryId.trim()
+            : null,
         serviceKey: trade.toLowerCase().split(" ")[0] || "general",
         profileImage: "/images/landing/audience-artisan.svg",
         hourlyRate: formattedRate,
@@ -339,6 +344,7 @@ export async function PATCH(req: NextRequest) {
       email,
       phone,
       trade,
+      categoryId,
       city,
       hourlyRate,
       hourlyRateNumeric,
@@ -396,6 +402,9 @@ export async function PATCH(req: NextRequest) {
     }
     if (typeof phone === "string" && phone.trim()) updateValues.phone = phone.trim();
     if (typeof trade === "string" && trade.trim()) updateValues.trade = trade.trim();
+    if (typeof categoryId === "string") {
+      updateValues.categoryId = categoryId.trim() || null;
+    }
     if (typeof city === "string" && city.trim()) updateValues.city = city.trim();
     if (typeof hourlyRate === "string" && hourlyRate.trim()) {
       updateValues.hourlyRate = hourlyRate.trim();

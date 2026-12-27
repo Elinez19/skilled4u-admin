@@ -2,9 +2,7 @@
 
 import * as React from "react";
 import {
-  KeyRound,
-  LogOut,
-  Mail,
+  Eye,
   Pencil,
   Plus,
   ShieldAlert,
@@ -22,30 +20,27 @@ import {
   AdminTableCell,
   AdminTableHead,
   AdminTableHeader,
+  AdminTablePagination,
   AdminTableRow,
 } from "@/components/admin/ui/admin-data-table";
 import { AdminStatusPill } from "@/components/admin/ui/admin-status-pill";
 import { CtaButton } from "@/components/landing/ui/cta-button";
-import { PillBadge } from "@/components/landing/ui/pill-badge";
+import { useTablePagination } from "@/hooks/admin/use-table-pagination";
 import type { AdminRecord } from "./types";
 
 export interface AdminsTableProps {
   filteredAdmins: AdminRecord[];
   selectedIds: string[];
-  onToggleSelectAll: (checked: boolean) => void;
+  onToggleSelectAll: (checked: boolean, visibleIds: string[]) => void;
   onToggleSelectOne: (id: string) => void;
   onClearSelection: () => void;
   onBatchDelete: () => void;
   onAddNewAdmin: () => void;
+  onViewAdmin: (admin: AdminRecord) => void;
   onEditAdmin: (admin: AdminRecord) => void;
-  onToggleStatus: (id: string) => void;
-  onSoftDeleteAdmin?: (admin: AdminRecord) => void;
-  onHardDeleteAdmin?: (admin: AdminRecord) => void;
-  onReactivateAdmin?: (admin: AdminRecord) => void;
-  onRevokeSessions?: (id: string) => void;
-  onResetPassword?: (id: string) => void;
-  onResendInvite?: (id: string) => void;
-  onDeleteAdmin: (id: string) => void;
+  onSoftDeleteAdmin: (admin: AdminRecord) => void;
+  onReactivateAdmin: (admin: AdminRecord) => void;
+  onHardDeleteAdmin: (admin: AdminRecord) => void;
 }
 
 export function AdminsTable({
@@ -56,22 +51,28 @@ export function AdminsTable({
   onClearSelection,
   onBatchDelete,
   onAddNewAdmin,
+  onViewAdmin,
   onEditAdmin,
-  onToggleStatus,
   onSoftDeleteAdmin,
-  onHardDeleteAdmin,
   onReactivateAdmin,
-  onRevokeSessions,
-  onResetPassword,
-  onResendInvite,
-  onDeleteAdmin,
+  onHardDeleteAdmin,
 }: AdminsTableProps) {
-  const allSelected =
-    filteredAdmins.length > 0 &&
-    filteredAdmins.every((a) => selectedIds.includes(a.id));
+  const {
+    page,
+    totalPages,
+    totalItems,
+    startIndex,
+    endIndex,
+    paginatedItems,
+    setPage,
+  } = useTablePagination(filteredAdmins, { pageSize: 8 });
 
+  const visibleIds = paginatedItems.map((a) => a.id);
+  const allSelected =
+    paginatedItems.length > 0 &&
+    paginatedItems.every((a) => selectedIds.includes(a.id));
   const someSelected =
-    filteredAdmins.some((a) => selectedIds.includes(a.id)) && !allSelected;
+    paginatedItems.some((a) => selectedIds.includes(a.id)) && !allSelected;
 
   const renderScopeBadge = (scope: string) => {
     switch (scope) {
@@ -84,7 +85,7 @@ export function AdminsTable({
         );
       case "kyc_moderator":
         return (
-          <span className="inline-flex items-center gap-1 rounded-pill bg-surface-mist px-2.5 py-0.5 font-display text-[10px] font-extrabold text-accent-sky border border-accent-sky/30 whitespace-nowrap">
+          <span className="inline-flex items-center gap-1 rounded-pill bg-surface-mist px-2.5 py-0.5 font-display text-[10px] font-extrabold text-brand-700 border border-brand-200 whitespace-nowrap">
             <ShieldCheck className="h-2.5 w-2.5" />
             <span>KYC Moderator</span>
           </span>
@@ -101,9 +102,9 @@ export function AdminsTable({
 
   return (
     <AdminDataTable
-      title="Administrator Team & Role Clearances"
-      subtitle="Manage internal administrators responsible for identity KYC verification, live booking dispatch, dispute resolution, and security."
-      badge={`${filteredAdmins.length} Admins`}
+      title="Admin Team"
+      subtitle="Internal staff managing the marketplace. Open Details for security actions like password resets and session revocation."
+      badge={`${filteredAdmins.length} Total`}
       selectedCount={selectedIds.length}
       bulkActions={
         <>
@@ -131,12 +132,29 @@ export function AdminsTable({
           <span>Add Admin</span>
         </CtaButton>
       }
+      footer={
+        <AdminTablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startIndex={startIndex}
+          endIndex={endIndex}
+          onPageChange={setPage}
+          itemLabel="admins"
+        />
+      }
     >
       {filteredAdmins.length === 0 ? (
         <AdminEmptyState
           title="No Matching Administrators"
-          description="Try clearing your search query or add an administrator in the inline form above."
+          description="Try adjusting your search or add a new team member."
           icon={<ShieldCheck className="h-5 w-5 text-accent-sky" />}
+          action={
+            <CtaButton variant="primary" size="xs" onClick={onAddNewAdmin}>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Admin</span>
+            </CtaButton>
+          }
         />
       ) : (
         <AdminTable>
@@ -144,21 +162,22 @@ export function AdminsTable({
             <AdminTableRow>
               <AdminTableHead className="w-10">
                 <AdminCheckbox
-                  aria-label="Select all administrators"
+                  aria-label="Select visible administrators"
                   checked={allSelected}
                   indeterminate={someSelected}
-                  onChange={(e) => onToggleSelectAll(e.target.checked)}
+                  onChange={(e) =>
+                    onToggleSelectAll(e.target.checked, visibleIds)
+                  }
                 />
               </AdminTableHead>
               <AdminTableHead>Administrator</AdminTableHead>
-              <AdminTableHead>Designation &amp; Scope</AdminTableHead>
-              <AdminTableHead>Security Standing</AdminTableHead>
-              <AdminTableHead>Account Status</AdminTableHead>
+              <AdminTableHead>Access Scope</AdminTableHead>
+              <AdminTableHead>Status</AdminTableHead>
               <AdminTableHead className="text-right">Actions</AdminTableHead>
             </AdminTableRow>
           </AdminTableHeader>
           <AdminTableBody>
-            {filteredAdmins.map((adm) => {
+            {paginatedItems.map((adm) => {
               const isSuspended = adm.status === "suspended" || adm.banned;
               return (
                 <AdminTableRow
@@ -174,39 +193,19 @@ export function AdminsTable({
                   </AdminTableCell>
 
                   <AdminTableCell className="whitespace-nowrap">
-                    <div className="font-display text-xs sm:text-sm font-extrabold text-brand-950">
-                      {adm.name}
-                    </div>
-                    <div className="text-[11px] font-semibold text-ink-secondary">
-                      {adm.email}
-                      {adm.phone ? ` • ${adm.phone}` : ""}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onViewAdmin(adm)}
+                      className="text-left group cursor-pointer focus:outline-none"
+                    >
+                      <span className="font-display text-xs sm:text-sm font-extrabold text-brand-950 group-hover:text-brand-600 transition-colors">
+                        {adm.name}
+                      </span>
+                    </button>
                   </AdminTableCell>
 
                   <AdminTableCell className="whitespace-nowrap">
-                    <div className="flex flex-col gap-1 items-start">
-                      <PillBadge
-                        tone="porcelain"
-                        icon="shield"
-                        className="px-2.5 py-0.5 text-[10px]"
-                      >
-                        {adm.roleTitle}
-                      </PillBadge>
-                      {renderScopeBadge(adm.adminScope)}
-                    </div>
-                  </AdminTableCell>
-
-                  <AdminTableCell className="whitespace-nowrap">
-                    {adm.mustChangePassword ? (
-                      <span className="inline-flex items-center gap-1 rounded-pill bg-surface-porcelain px-2.5 py-0.5 font-display text-[10px] font-extrabold text-brand-950 border-2 border-accent-gold shadow-gloss-card">
-                        <KeyRound className="h-3 w-3 text-accent-gold" />
-                        <span>Must Change Password</span>
-                      </span>
-                    ) : (
-                      <span className="text-xs font-bold text-brand-700">
-                        {adm.lastActive}
-                      </span>
-                    )}
+                    {renderScopeBadge(adm.adminScope)}
                   </AdminTableCell>
 
                   <AdminTableCell>
@@ -215,84 +214,44 @@ export function AdminsTable({
 
                   <AdminTableCell className="text-right whitespace-nowrap">
                     <AdminActionMenu
-                      label={`Manage ${adm.name}`}
+                      label={adm.name}
                       ariaLabel={`Actions for administrator ${adm.name}`}
                       items={[
                         {
+                          id: "view",
+                          label: "View Details & Security",
+                          icon: <Eye className="h-3.5 w-3.5" />,
+                          variant: "primary",
+                          onClick: () => onViewAdmin(adm),
+                        },
+                        {
                           id: "edit",
                           label: "Edit Admin Details",
-                          description: "Update name, email, phone, password & role",
                           icon: <Pencil className="h-3.5 w-3.5" />,
-                          variant: "primary",
                           onClick: () => onEditAdmin(adm),
                         },
                         {
                           id: "toggle-status",
                           label: isSuspended
-                            ? "Reactivate Administrator"
-                            : "Soft Delete (Suspend Access)",
-                          description: isSuspended
-                            ? "Restore admin access and privileges"
-                            : "Revoke active sessions and block portal login",
+                            ? "Reactivate Admin"
+                            : "Suspend Access",
                           icon: isSuspended ? (
                             <ShieldCheck className="h-3.5 w-3.5 text-accent-success" />
                           ) : (
                             <ShieldAlert className="h-3.5 w-3.5 text-accent-warm" />
                           ),
-                          onClick: () => {
-                            if (isSuspended) {
-                              if (onReactivateAdmin) onReactivateAdmin(adm);
-                              else onToggleStatus(adm.id);
-                            } else {
-                              if (onSoftDeleteAdmin) onSoftDeleteAdmin(adm);
-                              else onToggleStatus(adm.id);
-                            }
-                          },
+                          onClick: () =>
+                            isSuspended
+                              ? onReactivateAdmin(adm)
+                              : onSoftDeleteAdmin(adm),
                         },
-                        ...(onRevokeSessions
-                          ? [
-                              {
-                                id: "revoke-sessions",
-                                label: "Force Sign-Out Everywhere",
-                                description: "Invalidate active login sessions",
-                                icon: <LogOut className="h-3.5 w-3.5" />,
-                                onClick: () => onRevokeSessions(adm.id),
-                              },
-                            ]
-                          : []),
-                        ...(onResetPassword
-                          ? [
-                              {
-                                id: "reset-password",
-                                label: "Send Password Reset Link",
-                                description: "Email password recovery instructions",
-                                icon: <Mail className="h-3.5 w-3.5" />,
-                                onClick: () => onResetPassword(adm.id),
-                              },
-                            ]
-                          : []),
-                        ...(onResendInvite
-                          ? [
-                              {
-                                id: "resend-invite",
-                                label: "Resend Temporary Credentials",
-                                description: "Generate new temp password & email",
-                                icon: <KeyRound className="h-3.5 w-3.5" />,
-                                onClick: () => onResendInvite(adm.id),
-                              },
-                            ]
-                          : []),
                         {
                           id: "delete",
-                          label: "Hard Delete (Permanently Remove)",
-                          description: "Completely erase administrator account",
+                          label: "Delete Permanently",
                           icon: <Trash2 className="h-3.5 w-3.5" />,
                           variant: "danger",
                           dividerBefore: true,
-                          onClick: () => {
-                            if (onHardDeleteAdmin) onHardDeleteAdmin(adm);
-                            else onDeleteAdmin(adm.id);
-                          },
+                          onClick: () => onHardDeleteAdmin(adm),
                         },
                       ]}
                     />

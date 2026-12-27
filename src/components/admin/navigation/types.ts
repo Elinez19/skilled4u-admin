@@ -11,11 +11,14 @@ export type AdminNavIconType =
   | "support"
   | "user-management";
 
+export type AdminNavGroup = "core" | "operations";
+
 export interface AdminNavItem {
   readonly label: string;
   readonly subtitle: string;
   readonly href: string;
   readonly icon: AdminNavIconType;
+  readonly group: AdminNavGroup;
 }
 
 export interface AdminUserProfile {

@@ -1,6 +1,6 @@
 import {
+  CalendarCheck,
   CreditCard,
-  Scale,
   Settings,
   Users,
 } from "lucide-react";
@@ -12,107 +12,101 @@ import type {
 
 export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavItem> = [
   {
-    label: "Overview",
-    subtitle: "Admin portal overview",
+    label: "Home",
+    subtitle: "Live marketplace pulse",
     href: "/admin",
     icon: "overview",
+    group: "core",
   },
   {
-    label: "UserManagement",
-    subtitle: "Customers, artisans & admins",
+    label: "Users",
+    subtitle: "Customers, Artisans & Team",
     href: "/admin/user-management",
     icon: "user-management",
+    group: "core",
   },
   {
     label: "Bookings",
-    subtitle: "Manage bookings & dispatch",
+    subtitle: "Customer jobs & dispatch",
     href: "/admin/bookings",
     icon: "bookings",
+    group: "core",
   },
   {
-    label: "Categories",
-    subtitle: "Service catalog & pricing",
+    label: "Services",
+    subtitle: "Trades & starting prices",
     href: "/admin/categories",
     icon: "categories",
+    group: "core",
   },
   {
-    label: "Disputes",
-    subtitle: "Claims & escrow resolution",
-    href: "/admin/disputes",
-    icon: "disputes",
-  },
-  {
-    label: "Financials",
-    subtitle: "Payouts, fees & escrow ledger",
-    href: "/admin/financials",
+    label: "Payments",
+    subtitle: "Escrow & artisan payouts",
+    href: "/admin/payments",
     icon: "financials",
-  },
-  {
-    label: "Reviews",
-    subtitle: "Customer ratings & moderation",
-    href: "/admin/reviews",
-    icon: "reviews",
-  },
-  {
-    label: "Settings",
-    subtitle: "Policies, fees & preferences",
-    href: "/admin/settings",
-    icon: "settings",
+    group: "core",
   },
   {
     label: "Support",
-    subtitle: "Customer & artisan helpdesk",
+    subtitle: "Helpdesk, Disputes & Reviews",
     href: "/admin/support",
     icon: "support",
+    group: "operations",
   },
-  
+  {
+    label: "Settings",
+    subtitle: "Platform rules & fees",
+    href: "/admin/settings",
+    icon: "settings",
+    group: "operations",
+  },
 ] as const;
 
 export const ADMIN_PROFILE_SHORTCUTS: ReadonlyArray<AdminProfileShortcut> = [
   {
-    label: "Platform Settings",
-    subtitle: "Policies, dispute rules & fees",
-    href: "/admin/settings",
-    icon: Settings,
-  },
-  {
-    label: "User Management",
+    label: "Users",
     subtitle: "Customers, artisans & admin team",
     href: "/admin/user-management",
     icon: Users,
   },
   {
-    label: "Financials & Escrow",
-    subtitle: "Payouts, 90/10 split & ledger",
-    href: "/admin/financials",
+    label: "Bookings",
+    subtitle: "Customer jobs & dispatch",
+    href: "/admin/bookings",
+    icon: CalendarCheck,
+  },
+  {
+    label: "Payments",
+    subtitle: "Escrow & 90/10 artisan payouts",
+    href: "/admin/payments",
     icon: CreditCard,
   },
   {
-    label: "Dispute Center",
-    subtitle: "Arbitration & customer claims",
-    href: "/admin/disputes",
-    icon: Scale,
+    label: "Settings",
+    subtitle: "Platform fees & rules",
+    href: "/admin/settings",
+    icon: Settings,
   },
 ] as const;
 
 export const LIVE_ALERTS: ReadonlyArray<AdminAlertItem> = [
   {
     id: "alert-escrow",
-    title: "Artisan Payout Settlement Ready",
+    title: "Artisan Payout Ready",
     detail: "Completed A.C servicing job verified and ready for payout release.",
-    href: "/admin/financials",
+    href: "/admin/payments",
   },
   {
     id: "alert-kyc",
-    title: "User & Artisan Verification",
+    title: "Artisan KYC Waiting",
     detail: "New artisan identity and payout credentials awaiting review.",
-    href: "/admin/user-management",
+    href: "/admin/user-management?view=artisans&kyc=pending",
   },
   {
     id: "alert-dispute",
-    title: "Dispute Resolution Queue",
-    detail: "Review open customer service claims and payment hold requests.",
-    href: "/admin/disputes",
+    title: "Support & Disputes Queue",
+    detail: "Review open customer helpdesk tickets and job claims.",
+    href: "/admin/support",
   },
 ] as const;
 
@@ -127,16 +121,23 @@ export function isAdminLinkActive(
   if (href === "/admin") {
     return pathname === "/admin";
   }
-  if (href === "/admin/financials") {
+  if (href === "/admin/payments" || href === "/admin/financials") {
     return (
-      pathname.startsWith("/admin/financials") ||
-      pathname.startsWith("/admin/payments")
+      pathname.startsWith("/admin/payments") ||
+      pathname.startsWith("/admin/financials")
     );
   }
   if (href === "/admin/user-management") {
     return (
       pathname.startsWith("/admin/user-management") ||
       pathname.startsWith("/admin/artisans")
+    );
+  }
+  if (href === "/admin/support") {
+    return (
+      pathname.startsWith("/admin/support") ||
+      pathname.startsWith("/admin/disputes") ||
+      pathname.startsWith("/admin/reviews")
     );
   }
   return pathname.startsWith(href);

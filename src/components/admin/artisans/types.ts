@@ -5,12 +5,37 @@ export type UserViewFilter =
   | "customers"
   | "admins";
 
+export type UserDirectoryView = "customers" | "artisans" | "admins" | null;
+export type ArtisanKycFilter = "all" | "pending" | "verified" | "rejected";
+export type CustomerStatusFilter = "all" | "active" | "pending" | "suspended";
+export type AdminStatusFilter = "all" | "active" | "suspended";
+
 export type FormUserGroup = "artisan" | "customer" | "admin";
 
 export type ArtisanKycStatus = "verified" | "pending" | "rejected";
 export type CustomerAccountStatus = "active" | "pending" | "suspended";
 export type AdminAccountStatus = "verified" | "active" | "suspended";
-export type AdminScopeOption = "super_admin" | "kyc_moderator" | "dispatch_support";
+export type AdminScopeOption =
+  | "super_admin"
+  | "kyc_moderator"
+  | "dispatch_support";
+
+export interface CategoryOption {
+  id: string;
+  title: string;
+  basePrice: number;
+}
+
+export interface ConnectedBookingSummary {
+  id: string;
+  bookingCode: string;
+  serviceTitle: string;
+  clientName: string;
+  artisanName: string;
+  scheduledDate: string;
+  agreedAmount: number;
+  status: string;
+}
 
 export interface CustomerRecord {
   id: string;
@@ -36,6 +61,46 @@ export interface AdminRecord {
   mustChangePassword?: boolean;
   lastActive: string;
   banned?: boolean;
+}
+
+export interface CustomerFormValues {
+  editingId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  status: CustomerAccountStatus;
+}
+
+export interface ArtisanFormValues {
+  editingId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  categoryId: string;
+  trade: string;
+  hourlyRateNumeric: string;
+}
+
+export interface ArtisanKycReviewValues {
+  kycStatus: ArtisanKycStatus;
+  ninNumber: string;
+  bankName: string;
+  bankAccountNumber: string;
+  kycRejectionReason: string;
+}
+
+export interface AdminFormValues {
+  editingId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  roleTitle: string;
+  permissions: string;
+  adminScope: AdminScopeOption;
+  status: AdminAccountStatus;
 }
 
 export interface ArtisanUserFormData {

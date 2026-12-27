@@ -59,74 +59,88 @@ export function AdminSidebar({
           </PillBadge>
         </div>
 
-        {/* Navigation Section */}
-        <div className="space-y-1">
-          <p className="px-2.5 font-display text-[10px] font-extrabold uppercase tracking-wider text-brand-600">
-            Admin Portal
-          </p>
+        {/* Navigation Sections */}
+        <nav aria-label="Admin Sidebar" className="space-y-4">
+          {(
+            [
+              { key: "core", heading: "Marketplace" },
+              { key: "operations", heading: "Operations" },
+            ] as const
+          ).map((section) => {
+            const sectionItems = ADMIN_NAV_ITEMS.filter(
+              (item) => item.group === section.key
+            );
+            return (
+              <div key={section.key} className="space-y-1">
+                <p className="px-2.5 font-display text-[10px] font-extrabold uppercase tracking-wider text-brand-600">
+                  {section.heading}
+                </p>
 
-          <nav aria-label="Admin Sidebar" className="space-y-1">
-            {ADMIN_NAV_ITEMS.map((item) => {
-              const active = isAdminLinkActive(pathname, item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={onNavigate}
-                  className={cn(
-                    "group relative isolate flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
-                    active
-                      ? "text-ink-on-blue"
-                      : "text-brand-950 hover:bg-brand-50/90 hover:text-brand-700"
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="admin-sidebar-active-pill"
-                      transition={motionTokens.spring.snappy}
-                      className="cta-surface-primary absolute inset-0 -z-10 rounded-xl"
-                      aria-hidden="true"
-                    />
-                  )}
+                <div className="space-y-1">
+                  {sectionItems.map((item) => {
+                    const active = isAdminLinkActive(pathname, item.href);
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={onNavigate}
+                        className={cn(
+                          "group relative isolate flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
+                          active
+                            ? "text-ink-on-blue"
+                            : "text-brand-950 hover:bg-brand-50/90 hover:text-brand-700"
+                        )}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="admin-sidebar-active-pill"
+                            transition={motionTokens.spring.snappy}
+                            className="cta-surface-primary absolute inset-0 -z-10 rounded-xl"
+                            aria-hidden="true"
+                          />
+                        )}
 
-                  <span
-                    className={cn(
-                      "grid h-7 w-7 shrink-0 place-items-center rounded-lg border transition-colors",
-                      active
-                        ? "border-surface-porcelain bg-surface-porcelain text-brand-600 shadow-gloss-card"
-                        : "border-brand-100 bg-surface-pearl text-brand-600 shadow-gloss-card group-hover:border-brand-200 group-hover:bg-surface-porcelain"
-                    )}
-                  >
-                    <NavIcon type={item.icon} className="h-3.5 w-3.5" />
-                  </span>
+                        <span
+                          className={cn(
+                            "grid h-7 w-7 shrink-0 place-items-center rounded-lg border transition-colors",
+                            active
+                              ? "border-surface-porcelain bg-surface-porcelain text-brand-600 shadow-gloss-card"
+                              : "border-brand-100 bg-surface-pearl text-brand-600 shadow-gloss-card group-hover:border-brand-200 group-hover:bg-surface-porcelain"
+                          )}
+                        >
+                          <NavIcon type={item.icon} className="h-3.5 w-3.5" />
+                        </span>
 
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={cn(
-                        "truncate font-display text-xs font-extrabold leading-tight",
-                        active
-                          ? "text-ink-on-blue"
-                          : "text-brand-950 group-hover:text-brand-700"
-                      )}
-                    >
-                      {item.label}
-                    </p>
-                  </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={cn(
+                              "truncate font-display text-xs font-extrabold leading-tight",
+                              active
+                                ? "text-ink-on-blue"
+                                : "text-brand-950 group-hover:text-brand-700"
+                            )}
+                          >
+                            {item.label}
+                          </p>
+                        </div>
 
-                  <ChevronRight
-                    className={cn(
-                      "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
-                      active
-                        ? "text-accent-gold translate-x-0.5"
-                        : "text-brand-300 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5"
-                    )}
-                    aria-hidden="true"
-                  />
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+                        <ChevronRight
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0 transition-transform duration-200",
+                            active
+                              ? "text-accent-gold translate-x-0.5"
+                              : "text-brand-300 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5"
+                          )}
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Bottom Operations Status & Auth Actions */}

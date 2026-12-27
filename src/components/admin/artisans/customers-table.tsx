@@ -3,8 +3,7 @@
 import * as React from "react";
 import {
   CheckCircle2,
-  LogOut,
-  Mail,
+  Eye,
   Pencil,
   Plus,
   ShieldAlert,
@@ -21,26 +20,26 @@ import {
   AdminTableCell,
   AdminTableHead,
   AdminTableHeader,
+  AdminTablePagination,
   AdminTableRow,
 } from "@/components/admin/ui/admin-data-table";
 import { AdminStatusPill } from "@/components/admin/ui/admin-status-pill";
 import { CtaButton } from "@/components/landing/ui/cta-button";
-import { PillBadge } from "@/components/landing/ui/pill-badge";
+import { useTablePagination } from "@/hooks/admin/use-table-pagination";
 import type { CustomerRecord } from "./types";
 
 export interface CustomersTableProps {
   filteredCustomers: CustomerRecord[];
   selectedIds: string[];
-  onToggleSelectAll: (checked: boolean) => void;
+  onToggleSelectAll: (checked: boolean, visibleIds: string[]) => void;
   onToggleSelectOne: (id: string) => void;
   onClearSelection: () => void;
   onBatchDelete: () => void;
   onAddNewCustomer: () => void;
+  onViewCustomer: (customer: CustomerRecord) => void;
   onEditCustomer: (customer: CustomerRecord) => void;
   onToggleStatus: (id: string) => void;
-  onRevokeSessions?: (id: string) => void;
-  onResetPassword?: (id: string) => void;
-  onDeleteCustomer: (id: string) => void;
+  onDeleteCustomer: (customer: CustomerRecord) => void;
 }
 
 export function CustomersTable({
@@ -51,24 +50,33 @@ export function CustomersTable({
   onClearSelection,
   onBatchDelete,
   onAddNewCustomer,
+  onViewCustomer,
   onEditCustomer,
   onToggleStatus,
-  onRevokeSessions,
-  onResetPassword,
   onDeleteCustomer,
 }: CustomersTableProps) {
-  const allSelected =
-    filteredCustomers.length > 0 &&
-    filteredCustomers.every((c) => selectedIds.includes(c.id));
+  const {
+    page,
+    totalPages,
+    totalItems,
+    startIndex,
+    endIndex,
+    paginatedItems,
+    setPage,
+  } = useTablePagination(filteredCustomers, { pageSize: 8 });
 
+  const visibleIds = paginatedItems.map((c) => c.id);
+  const allSelected =
+    paginatedItems.length > 0 &&
+    paginatedItems.every((c) => selectedIds.includes(c.id));
   const someSelected =
-    filteredCustomers.some((c) => selectedIds.includes(c.id)) && !allSelected;
+    paginatedItems.some((c) => selectedIds.includes(c.id)) && !allSelected;
 
   return (
     <AdminDataTable
-      title="Customer Accounts Directory"
-      subtitle="Manage registered customers, monitor booking activity, and use the three-dots menu to edit or update standing."
-      badge={`${filteredCustomers.length} Customers`}
+      title="Customers"
+      subtitle="People who book skilled artisans. Click a customer or open the menu to view full details and bookings."
+      badge={`${filteredCustomers.length} Total`}
       selectedCount={selectedIds.length}
       bulkActions={
         <>
@@ -96,12 +104,29 @@ export function CustomersTable({
           <span>Add Customer</span>
         </CtaButton>
       }
+      footer={
+        <AdminTablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          startIndex={startIndex}
+          endIndex={endIndex}
+          onPageChange={setPage}
+          itemLabel="customers"
+        />
+      }
     >
       {filteredCustomers.length === 0 ? (
         <AdminEmptyState
           title="No Matching Customers"
-          description="Try clearing your search query or add a new customer using the inline form above."
+          description="Try adjusting your search or filter, or register a new customer."
           icon={<Users className="h-5 w-5 text-accent-sky" />}
+          action={
+            <CtaButton variant="primary" size="xs" onClick={onAddNewCustomer}>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Customer</span>
+            </CtaButton>
+          }
         />
       ) : (
         <AdminTable>
@@ -109,21 +134,22 @@ export function CustomersTable({
             <AdminTableRow>
               <AdminTableHead className="w-10">
                 <AdminCheckbox
-                  aria-label="Select all customers"
+                  aria-label="Select visible customers"
                   checked={allSelected}
                   indeterminate={someSelected}
-                  onChange={(e) => onToggleSelectAll(e.target.checked)}
+                  onChange={(e) =>
+                    onToggleSelectAll(e.target.checked, visibleIds)
+                  }
                 />
               </AdminTableHead>
               <AdminTableHead>Customer</AdminTableHead>
-              <AdminTableHead>Location Hub</AdminTableHead>
-              <AdminTableHead>Booking History</AdminTableHead>
-              <AdminTableHead>Account Standing</AdminTableHead>
+              <AdminTableHead>City</AdminTableHead>
+              <AdminTableHead>Status</AdminTableHead>
               <AdminTableHead className="text-right">Actions</AdminTableHead>
             </AdminTableRow>
           </AdminTableHeader>
           <AdminTableBody>
-            {filteredCustomers.map((cust) => {
+            {paginatedItems.map((cust) => {
               const isSuspended = cust.status === "suspended" || cust.banned;
               return (
                 <AdminTableRow
@@ -139,25 +165,19 @@ export function CustomersTable({
                   </AdminTableCell>
 
                   <AdminTableCell className="whitespace-nowrap">
-                    <div className="font-display text-xs sm:text-sm font-extrabold text-brand-950">
-                      {cust.name}
-                    </div>
-                    <div className="text-[11px] font-semibold text-brand-700">
-                      {cust.email} · {cust.phone}
-                    </div>
-                  </AdminTableCell>
-
-                  <AdminTableCell className="font-display text-xs font-bold text-brand-950 whitespace-nowrap">
-                    {cust.city}
-                  </AdminTableCell>
-
-                  <AdminTableCell className="whitespace-nowrap">
-                    <PillBadge
-                      tone="sky"
-                      className="px-2.5 py-0.5 text-[10px]"
+                    <button
+                      type="button"
+                      onClick={() => onViewCustomer(cust)}
+                      className="text-left group cursor-pointer focus:outline-none"
                     >
-                      {cust.bookingsCount} Bookings
-                    </PillBadge>
+                      <span className="font-display text-xs sm:text-sm font-extrabold text-brand-950 group-hover:text-brand-600 transition-colors">
+                        {cust.name}
+                      </span>
+                    </button>
+                  </AdminTableCell>
+
+                  <AdminTableCell className="text-xs font-semibold text-ink-secondary whitespace-nowrap">
+                    {cust.city}
                   </AdminTableCell>
 
                   <AdminTableCell>
@@ -166,25 +186,27 @@ export function CustomersTable({
 
                   <AdminTableCell className="text-right whitespace-nowrap">
                     <AdminActionMenu
-                      label={`Manage ${cust.name}`}
+                      label={cust.name}
                       ariaLabel={`Actions for customer ${cust.name}`}
                       items={[
                         {
-                          id: "edit",
-                          label: "Edit Customer in Form",
-                          description: "Load profile into inline form",
-                          icon: <Pencil className="h-3.5 w-3.5" />,
+                          id: "view",
+                          label: "View Details & Bookings",
+                          icon: <Eye className="h-3.5 w-3.5" />,
                           variant: "primary",
+                          onClick: () => onViewCustomer(cust),
+                        },
+                        {
+                          id: "edit",
+                          label: "Edit Customer",
+                          icon: <Pencil className="h-3.5 w-3.5" />,
                           onClick: () => onEditCustomer(cust),
                         },
                         {
                           id: "toggle-status",
                           label: isSuspended
-                            ? "Reactivate Customer"
+                            ? "Reactivate Account"
                             : "Suspend Account",
-                          description: isSuspended
-                            ? "Restore booking privileges"
-                            : "Revoke sessions & block dispatch",
                           icon: isSuspended ? (
                             <CheckCircle2 className="h-3.5 w-3.5 text-accent-success" />
                           ) : (
@@ -192,36 +214,13 @@ export function CustomersTable({
                           ),
                           onClick: () => onToggleStatus(cust.id),
                         },
-                        ...(onRevokeSessions
-                          ? [
-                              {
-                                id: "revoke-sessions",
-                                label: "Force Sign-Out",
-                                description: "Invalidate mobile & web sessions",
-                                icon: <LogOut className="h-3.5 w-3.5" />,
-                                onClick: () => onRevokeSessions(cust.id),
-                              },
-                            ]
-                          : []),
-                        ...(onResetPassword
-                          ? [
-                              {
-                                id: "reset-password",
-                                label: "Send Password Reset Link",
-                                description: "Email recovery link",
-                                icon: <Mail className="h-3.5 w-3.5" />,
-                                onClick: () => onResetPassword(cust.id),
-                              },
-                            ]
-                          : []),
                         {
                           id: "delete",
-                          label: "Remove Customer Record",
-                          description: "Delete user profile",
+                          label: "Delete Customer",
                           icon: <Trash2 className="h-3.5 w-3.5" />,
                           variant: "danger",
                           dividerBefore: true,
-                          onClick: () => onDeleteCustomer(cust.id),
+                          onClick: () => onDeleteCustomer(cust),
                         },
                       ]}
                     />

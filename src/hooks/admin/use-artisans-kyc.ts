@@ -9,12 +9,21 @@ import {
 } from "@/components/admin/artisans/constants";
 import type {
   AdminAccountStatus,
+  AdminFormValues,
   AdminRecord,
   AdminScopeOption,
+  ArtisanFormValues,
+  ArtisanKycReviewValues,
   ArtisanUserFormData,
   CustomerAccountStatus,
+  CustomerFormValues,
   CustomerRecord,
 } from "@/components/admin/artisans/types";
+
+export interface ActionResult {
+  ok: boolean;
+  message: string;
+}
 
 export interface UseArtisansKycReturn {
   artisans: ArtisanRow[];
@@ -28,6 +37,10 @@ export interface UseArtisansKycReturn {
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
   updateArtisanKyc: (id: string, nextKycStatus: string) => Promise<void>;
+  reviewArtisanKyc: (
+    id: string,
+    values: ArtisanKycReviewValues
+  ) => Promise<ActionResult>;
   toggleArtisanOnline: (art: ArtisanRow) => Promise<void>;
   deleteArtisan: (id: string, onDeleted?: () => void) => Promise<void>;
   toggleCustomerStatus: (id: string) => Promise<void>;
@@ -38,6 +51,9 @@ export interface UseArtisansKycReturn {
   revokeUserSessions: (userId: string) => Promise<boolean>;
   resetUserPassword: (userId: string) => Promise<boolean>;
   resendAdminInvite: (adminId: string) => Promise<boolean>;
+  saveCustomer: (values: CustomerFormValues) => Promise<ActionResult>;
+  saveArtisan: (values: ArtisanFormValues) => Promise<ActionResult>;
+  saveAdmin: (values: AdminFormValues) => Promise<ActionResult>;
   saveUser: (formData: ArtisanUserFormData) => Promise<boolean>;
   batchVerifyArtisans: (selectedIds: string[]) => void;
   batchDeleteArtisans: (selectedIds: string[]) => void;
@@ -813,6 +829,284 @@ export function useArtisansKyc(
     [notifySaved]
   );
 
+  const saveCustomer = useCallback(
+    async (values: CustomerFormValues): Promise<ActionResult> => {
+      setSaving(true);
+      try {
+        const isEdit = Boolean(values.editingId);
+        const res = await fetch("/api/v1/users", {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(isEdit ? { id: values.editingId } : {}),
+            name: values.name,
+            email: values.email,
+            phone: values.phone,
+            city: values.city,
+            role: "client",
+            accountStatus: values.status,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to save customer",
+          };
+        }
+
+        const body = await res.json();
+        if (isEdit) {
+          setCustomers((prev) =>
+            prev.map((c) =>
+              c.id === values.editingId
+                ? {
+                    ...c,
+                    name: values.name,
+                    email: values.email,
+                    phone: values.phone,
+                    city: values.city,
+                    status: values.status,
+                  }
+                : c
+            )
+          );
+          router.refresh();
+          return { ok: true, message: `Updated ${values.name}` };
+        }
+
+        const created = body.data;
+        const newCustomer: CustomerRecord = {
+          id: created.id,
+          name: created.name,
+          email: created.email,
+          phone: created.phone || values.phone,
+          city: created.city || values.city,
+          bookingsCount: 0,
+          status: values.status,
+          joinedAt: "Just now",
+        };
+        setCustomers((prev) => [newCustomer, ...prev]);
+        router.refresh();
+        return { ok: true, message: `Added customer ${values.name}` };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
+  );
+
+  const saveArtisan = useCallback(
+    async (values: ArtisanFormValues): Promise<ActionResult> => {
+      setSaving(true);
+      try {
+        const isEdit = Boolean(values.editingId);
+        const rateNum = Number(values.hourlyRateNumeric) || 15000;
+        const formattedRate = `₦${rateNum.toLocaleString()}`;
+
+        const res = await fetch("/api/v1/artisans", {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(isEdit ? { id: values.editingId } : {}),
+            name: values.name,
+            email: values.email,
+            phone: values.phone,
+            city: values.city,
+            trade: values.trade,
+            categoryId: values.categoryId || null,
+            hourlyRate: formattedRate,
+            hourlyRateNumeric: rateNum,
+            ...(isEdit ? {} : { kycStatus: "pending" }),
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to save artisan",
+          };
+        }
+
+        const { data } = await res.json();
+        if (isEdit) {
+          setArtisans((prev) =>
+            prev.map((a) => (a.id === values.editingId ? data : a))
+          );
+          router.refresh();
+          return { ok: true, message: `Updated artisan ${values.name}` };
+        }
+
+        setArtisans((prev) => [data, ...prev]);
+        router.refresh();
+        return {
+          ok: true,
+          message: `Registered ${values.name} (Pending KYC)`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
+  );
+
+  const reviewArtisanKyc = useCallback(
+    async (
+      id: string,
+      values: ArtisanKycReviewValues
+    ): Promise<ActionResult> => {
+      setSaving(true);
+      try {
+        const payload: Record<string, unknown> = {
+          id,
+          kycStatus: values.kycStatus,
+          bankName: values.bankName,
+          bankAccountNumber: values.bankAccountNumber,
+          kycRejectionReason:
+            values.kycStatus === "rejected"
+              ? values.kycRejectionReason
+              : undefined,
+        };
+        const cleanNin = values.ninNumber.replace(/\D/g, "");
+        if (cleanNin.length === 11) {
+          payload.ninNumber = cleanNin;
+        }
+
+        const res = await fetch("/api/v1/artisans", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to update KYC verification",
+          };
+        }
+
+        const { data } = await res.json();
+        setArtisans((prev) => prev.map((a) => (a.id === id ? data : a)));
+        router.refresh();
+        return {
+          ok: true,
+          message: `Artisan KYC marked as ${values.kycStatus}`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
+  );
+
+  const saveAdmin = useCallback(
+    async (values: AdminFormValues): Promise<ActionResult> => {
+      if (values.password.trim().length > 0 && values.password.trim().length < 8) {
+        return {
+          ok: false,
+          message: "Password must be at least 8 characters long.",
+        };
+      }
+
+      setSaving(true);
+      try {
+        const isEdit = Boolean(values.editingId);
+        const res = await fetch("/api/v1/users", {
+          method: isEdit ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(isEdit ? { id: values.editingId } : {}),
+            name: values.name,
+            email: values.email,
+            phone: values.phone,
+            password: values.password.trim() || undefined,
+            role: "admin",
+            adminScope: values.adminScope,
+            accountStatus: values.status,
+            adminRoleTitle: values.roleTitle,
+            adminPermissions: values.permissions,
+          }),
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            message: err.error || "Failed to save administrator",
+          };
+        }
+
+        const body = await res.json();
+        if (isEdit) {
+          setAdmins((prev) =>
+            prev.map((adm) =>
+              adm.id === values.editingId
+                ? {
+                    ...adm,
+                    name: values.name,
+                    email: values.email,
+                    phone: values.phone,
+                    roleTitle: values.roleTitle,
+                    permissions: values.permissions,
+                    adminScope: values.adminScope,
+                    status: values.status,
+                  }
+                : adm
+            )
+          );
+          router.refresh();
+          return { ok: true, message: `Updated administrator ${values.name}` };
+        }
+
+        const created = body.data;
+        const newAdmin: AdminRecord = {
+          id: created.id,
+          name: created.name,
+          email: created.email,
+          phone: created.phone || values.phone,
+          roleTitle: created.adminRoleTitle || values.roleTitle,
+          permissions: created.adminPermissions || values.permissions,
+          adminScope: values.adminScope,
+          status: values.status,
+          mustChangePassword: true,
+          lastActive: "Pending First Login",
+        };
+        setAdmins((prev) => [newAdmin, ...prev]);
+        router.refresh();
+        return {
+          ok: true,
+          message: `Added administrator ${values.name}. Welcome email sent.`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Network error",
+        };
+      } finally {
+        setSaving(false);
+      }
+    },
+    [router]
+  );
+
   return {
     artisans,
     setArtisans,
@@ -825,6 +1119,7 @@ export function useArtisansKyc(
     savedBanner,
     notifySaved,
     updateArtisanKyc,
+    reviewArtisanKyc,
     toggleArtisanOnline,
     deleteArtisan,
     toggleCustomerStatus,
@@ -835,6 +1130,9 @@ export function useArtisansKyc(
     revokeUserSessions,
     resetUserPassword,
     resendAdminInvite,
+    saveCustomer,
+    saveArtisan,
+    saveAdmin,
     saveUser,
     batchVerifyArtisans,
     batchDeleteArtisans,

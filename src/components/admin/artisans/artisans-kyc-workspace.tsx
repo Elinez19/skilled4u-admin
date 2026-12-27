@@ -1,46 +1,77 @@
 "use client";
 
 import * as React from "react";
-import { Plus } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowLeft,
+  CalendarCheck,
+  ShieldCheck,
+  Users,
+  Wrench,
+} from "lucide-react";
+import { AdminDialogModal } from "@/components/admin/ui/admin-dialog-modal";
+import { AdminSearchInput } from "@/components/admin/ui/admin-form-controls";
 import {
   AdminHeroBanner,
   AdminWorkspaceSlab,
 } from "@/components/admin/ui/admin-hero-banner";
-import { AdminSearchInput } from "@/components/admin/ui/admin-form-controls";
-import { AdminSegmentedTabs } from "@/components/admin/ui/admin-segmented-tabs";
-import { AdminDialogModal } from "@/components/admin/ui/admin-dialog-modal";
+import { AdminHubCard } from "@/components/admin/ui/admin-hub-card";
+import {
+  AdminSegmentedTabs,
+  type AdminTabOption,
+} from "@/components/admin/ui/admin-segmented-tabs";
 import { useAdminToast } from "@/components/admin/ui/admin-toast";
-import { cn } from "@/lib/utils";
+import { CtaButton } from "@/components/landing/ui/cta-button";
 import type { ArtisanRow, UserRow } from "@/db/schema";
-import type { AdminRecord, UserViewFilter } from "./types";
 import { useArtisansKyc } from "@/hooks/admin/use-artisans-kyc";
-import { useUserForm } from "@/hooks/admin/use-user-form";
-import { useUserManagementFilters } from "@/hooks/admin/use-user-management-filters";
+import { motionTokens } from "@/lib/motion";
 import { AdminsTable } from "./admins-table";
-import { ArtisanUserForm } from "./artisan-user-form";
-import { ArtisansKpiSummary } from "./artisans-kpi-summary";
 import { ArtisansTable } from "./artisans-table";
 import { CustomersTable } from "./customers-table";
+import { AdminTeamFormModal } from "./modals/admin-form-modal";
+import { ArtisanFormModal } from "./modals/artisan-form-modal";
+import { ArtisanKycModal } from "./modals/artisan-kyc-modal";
+import { CustomerFormModal } from "./modals/customer-form-modal";
+import { type DetailTarget, UserDetailModal } from "./modals/user-detail-modal";
+import type {
+  AdminRecord,
+  AdminStatusFilter,
+  ArtisanKycFilter,
+  CategoryOption,
+  ConnectedBookingSummary,
+  CustomerRecord,
+  CustomerStatusFilter,
+  UserDirectoryView,
+} from "./types";
+
+export interface ArtisansKycWorkspaceProps {
+  initialArtisans: ArtisanRow[];
+  initialUsers?: UserRow[];
+  initialCategories?: CategoryOption[];
+  initialBookingCounts?: Record<string, number>;
+  bookingsByCustomer?: Record<string, ConnectedBookingSummary[]>;
+  bookingsByArtisan?: Record<string, ConnectedBookingSummary[]>;
+  initialView?: UserDirectoryView;
+  initialKycFilter?: ArtisanKycFilter;
+}
 
 export function ArtisansKycWorkspace({
   initialArtisans,
   initialUsers = [],
+  initialCategories = [],
   initialBookingCounts = {},
-  defaultTab = "artisans_all",
-}: {
-  initialArtisans: ArtisanRow[];
-  initialUsers?: UserRow[];
-  initialBookingCounts?: Record<string, number>;
-  defaultTab?: UserViewFilter;
-}) {
+  bookingsByCustomer = {},
+  bookingsByArtisan = {},
+  initialView = null,
+  initialKycFilter = "all",
+}: ArtisansKycWorkspaceProps) {
   const {
     artisans,
     customers,
     admins,
     busyId,
     saving,
-    savedBanner,
-    updateArtisanKyc,
+    reviewArtisanKyc,
     toggleArtisanOnline,
     deleteArtisan,
     toggleCustomerStatus,
@@ -51,7 +82,9 @@ export function ArtisansKycWorkspace({
     revokeUserSessions,
     resetUserPassword,
     resendAdminInvite,
-    saveUser,
+    saveCustomer,
+    saveArtisan,
+    saveAdmin,
     batchVerifyArtisans,
     batchDeleteArtisans,
     batchDeleteCustomers,
@@ -60,444 +93,805 @@ export function ArtisansKycWorkspace({
   } = useArtisansKyc(initialArtisans, initialUsers, initialBookingCounts);
 
   const toast = useAdminToast();
-  const [confirmingAdminUpdate, setConfirmingAdminUpdate] = React.useState(false);
-  const [confirmingSoftDelete, setConfirmingSoftDelete] =
+  const tableSectionRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Layer 2: Progressive Disclosure — Table stays hidden until a group is selected
+  const [activeView, setActiveView] =
+    React.useState<UserDirectoryView>(initialView);
+  const [search, setSearch] = React.useState("");
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+
+  // Per-directory status filters
+  const [kycFilter, setKycFilter] =
+    React.useState<ArtisanKycFilter>(initialKycFilter);
+  const [customerFilter, setCustomerFilter] =
+    React.useState<CustomerStatusFilter>("all");
+  const [adminFilter, setAdminFilter] =
+    React.useState<AdminStatusFilter>("all");
+
+  // Layer 3: Single-Action Modals & Connected Detail View
+  const [detailTarget, setDetailTarget] = React.useState<DetailTarget>(null);
+  const [customerModalOpen, setCustomerModalOpen] = React.useState(false);
+  const [editingCustomer, setEditingCustomer] =
+    React.useState<CustomerRecord | null>(null);
+
+  const [artisanModalOpen, setArtisanModalOpen] = React.useState(false);
+  const [editingArtisan, setEditingArtisan] = React.useState<ArtisanRow | null>(
+    null
+  );
+  const [kycReviewArtisan, setKycReviewArtisan] =
+    React.useState<ArtisanRow | null>(null);
+
+  const [adminModalOpen, setAdminModalOpen] = React.useState(false);
+  const [editingAdmin, setEditingAdmin] = React.useState<AdminRecord | null>(
+    null
+  );
+
+  // Destructive / High-Impact Confirmation Dialogs
+  const [confirmDeleteCustomer, setConfirmDeleteCustomer] =
+    React.useState<CustomerRecord | null>(null);
+  const [confirmDeleteArtisan, setConfirmDeleteArtisan] =
+    React.useState<ArtisanRow | null>(null);
+  const [confirmSuspendAdmin, setConfirmSuspendAdmin] =
     React.useState<AdminRecord | null>(null);
-  const [confirmingHardDelete, setConfirmingHardDelete] =
+  const [confirmReactivateAdmin, setConfirmReactivateAdmin] =
     React.useState<AdminRecord | null>(null);
-  const [confirmingReactivate, setConfirmingReactivate] =
+  const [confirmDeleteAdmin, setConfirmDeleteAdmin] =
     React.useState<AdminRecord | null>(null);
 
-  const {
-    filter,
-    setFilter,
-    search,
-    setSearch,
-    selectedIds,
-    setSelectedIds,
-    tabOptions,
-    filteredArtisans,
-    filteredCustomers,
-    filteredAdmins,
-    toggleSelectAllArtisans,
-    toggleSelectOne,
-    clearSelection,
-  } = useUserManagementFilters({
-    artisans,
-    customers,
-    admins,
-    counts,
-    defaultTab,
-  });
-
-  const {
-    formOpen,
-    setFormOpen,
-    formRef,
-    formData,
-    updateField,
-    setFormGroup,
-    scrollToForm,
-    resetForm,
-    loadArtisanIntoForm,
-    loadCustomerIntoForm,
-    loadAdminIntoForm,
-  } = useUserForm();
-
-  const handleFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (formData.formGroup === "admin" && formData.editingId) {
-      if (
-        formData.password &&
-        formData.password.trim().length > 0 &&
-        formData.password.trim().length < 8
-      ) {
-        toast.error(
-          "Validation Error",
-          "New password must be at least 8 characters long."
-        );
-        return;
+  const openDirectory = React.useCallback(
+    (view: Exclude<UserDirectoryView, null>, nextKyc?: ArtisanKycFilter) => {
+      setActiveView(view);
+      setSearch("");
+      setSelectedIds([]);
+      if (view === "artisans") {
+        setKycFilter(nextKyc ?? "all");
+      } else if (view === "customers") {
+        setCustomerFilter("all");
+      } else if (view === "admins") {
+        setAdminFilter("all");
       }
-      setConfirmingAdminUpdate(true);
-      return;
-    }
-    const ok = await saveUser(formData);
-    if (ok) {
-      resetForm(formData.formGroup);
-    }
-  };
+      setTimeout(() => {
+        tableSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      }, 60);
+    },
+    []
+  );
 
-  const handleConfirmAdminUpdate = async () => {
-    const ok = await saveUser(formData);
-    if (ok) {
-      toast.success(
-        "Administrator Updated",
-        `Details for ${formData.name} were successfully saved.`
-      );
-      setConfirmingAdminUpdate(false);
-      resetForm("admin");
-    } else {
-      toast.error(
-        "Update Failed",
-        `Failed to update administrator ${formData.name}.`
-      );
-    }
-  };
+  // Filtered lists
+  const q = search.trim().toLowerCase();
 
-  const handleConfirmSoftDelete = async () => {
-    if (!confirmingSoftDelete) return;
-    const admin = confirmingSoftDelete;
-    const ok = await softDeleteAdmin(admin.id);
-    if (ok) {
-      toast.success("Deleted successfully", `Administrator ${admin.name} access revoked.`);
-      setConfirmingSoftDelete(null);
-    } else {
-      toast.error("Failed to soft delete administrator");
-    }
-  };
-
-  const handleConfirmHardDelete = async () => {
-    if (!confirmingHardDelete) return;
-    const admin = confirmingHardDelete;
-    await deleteAdmin(admin.id, () => {
-      if (formData.editingId === admin.id) {
-        resetForm("admin");
-      }
+  const filteredCustomers = React.useMemo(() => {
+    return customers.filter((c) => {
+      const matchesStatus =
+        customerFilter === "all" || c.status === customerFilter;
+      const matchesSearch =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.city.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
     });
-    toast.success("Deleted successfully", `Administrator ${admin.name} permanently removed.`);
-    setConfirmingHardDelete(null);
-  };
+  }, [customers, customerFilter, q]);
 
-  const handleConfirmReactivate = async () => {
-    if (!confirmingReactivate) return;
-    const admin = confirmingReactivate;
-    await toggleAdminStatus(admin.id);
-    toast.success("Administrator reactivated", `Administrator ${admin.name} access restored.`);
-    setConfirmingReactivate(null);
-  };
+  const filteredArtisans = React.useMemo(() => {
+    return artisans.filter((a) => {
+      const matchesKyc = kycFilter === "all" || a.kycStatus === kycFilter;
+      const matchesSearch =
+        !q ||
+        a.name.toLowerCase().includes(q) ||
+        a.trade.toLowerCase().includes(q) ||
+        a.city.toLowerCase().includes(q);
+      return matchesKyc && matchesSearch;
+    });
+  }, [artisans, kycFilter, q]);
 
-  const handleAddNewUserClick = () => {
-    resetForm(
-      filter === "customers"
-        ? "customer"
-        : filter === "admins"
-          ? "admin"
-          : "artisan"
+  const filteredAdmins = React.useMemo(() => {
+    return admins.filter((adm) => {
+      const isSuspended = adm.status === "suspended" || adm.banned;
+      const matchesStatus =
+        adminFilter === "all" ||
+        (adminFilter === "suspended" ? isSuspended : !isSuspended);
+      const matchesSearch =
+        !q ||
+        adm.name.toLowerCase().includes(q) ||
+        adm.email.toLowerCase().includes(q) ||
+        adm.roleTitle.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [admins, adminFilter, q]);
+
+  // Filter tab options per directory
+  const artisanFilterOptions: ReadonlyArray<AdminTabOption<ArtisanKycFilter>> =
+    React.useMemo(
+      () => [
+        { id: "all", label: "All Artisans", count: counts.all },
+        { id: "pending", label: "Pending KYC", count: counts.pending },
+        { id: "verified", label: "Verified", count: counts.verified },
+        { id: "rejected", label: "Rejected", count: counts.rejected },
+      ],
+      [counts]
     );
-    scrollToForm();
-  };
+
+  const customerFilterOptions: ReadonlyArray<
+    AdminTabOption<CustomerStatusFilter>
+  > = React.useMemo(
+    () => [
+      { id: "all", label: "All Customers", count: customers.length },
+      {
+        id: "active",
+        label: "Active",
+        count: customers.filter((c) => c.status === "active").length,
+      },
+      {
+        id: "suspended",
+        label: "Suspended",
+        count: customers.filter((c) => c.status === "suspended").length,
+      },
+    ],
+    [customers]
+  );
+
+  const adminFilterOptions: ReadonlyArray<AdminTabOption<AdminStatusFilter>> =
+    React.useMemo(
+      () => [
+        { id: "all", label: "All Team", count: admins.length },
+        {
+          id: "active",
+          label: "Active",
+          count: admins.filter((a) => a.status !== "suspended" && !a.banned)
+            .length,
+        },
+        {
+          id: "suspended",
+          label: "Suspended",
+          count: admins.filter((a) => a.status === "suspended" || a.banned)
+            .length,
+        },
+      ],
+      [admins]
+    );
+
+  // Selection helpers (scoped to visible paginated rows)
+  const toggleSelectAllVisible = React.useCallback(
+    (checked: boolean, visibleIds: string[]) => {
+      if (checked) {
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+      } else {
+        const removeSet = new Set(visibleIds);
+        setSelectedIds((prev) => prev.filter((id) => !removeSet.has(id)));
+      }
+    },
+    []
+  );
+
+  const toggleSelectOne = React.useCallback((id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
+  }, []);
+
+  const clearSelection = React.useCallback(() => setSelectedIds([]), []);
+
+  // Connected bookings for currently inspected record
+  const detailBookings = React.useMemo<ConnectedBookingSummary[]>(() => {
+    if (!detailTarget) return [];
+    if (detailTarget.kind === "customer") {
+      const byId = bookingsByCustomer[detailTarget.record.id] || [];
+      const byEmail =
+        bookingsByCustomer[detailTarget.record.email.toLowerCase().trim()] || [];
+      const merged = new Map<string, ConnectedBookingSummary>();
+      for (const b of [...byId, ...byEmail]) {
+        merged.set(b.id, b);
+      }
+      return Array.from(merged.values());
+    }
+    if (detailTarget.kind === "artisan") {
+      return bookingsByArtisan[detailTarget.record.id] || [];
+    }
+    return [];
+  }, [detailTarget, bookingsByCustomer, bookingsByArtisan]);
+
+  const activeCustomersCount = customers.filter(
+    (c) => c.status === "active"
+  ).length;
+  const activeAdminsCount = admins.filter(
+    (a) => a.status !== "suspended" && !a.banned
+  ).length;
 
   return (
     <div className="space-y-3 sm:space-y-4">
       <AdminHeroBanner
-        eyebrow="Customers · Artisans · Administrators"
+        eyebrow="Users · Customers · Artisans · Admin Team"
         eyebrowIcon="shield"
-        headline="User Management & Verification Desk."
-        highlightWords={["User", "Management", "Verification"]}
-        subtitle="Add, edit, and manage customer accounts, verify artisan identity and bank payout credentials, and configure administrator roles using the inline form below."
-        primaryCta={{
-          label: "Add New User",
-          onClick: handleAddNewUserClick,
-          variant: "primary",
-          icon: <Plus className="h-4 w-4" />,
-        }}
+        headline="People on Skilled4U."
+        highlightWords={["People", "Skilled4U."]}
+        subtitle="Select a user group below to inspect records, verify artisan KYC, or add a new account. Tables and forms only open when you choose an action."
+        primaryCta={
+          counts.pending > 0
+            ? {
+                label: `Review Pending KYC (${counts.pending})`,
+                onClick: () => openDirectory("artisans", "pending"),
+                variant: "primary",
+                icon: <ShieldCheck className="h-4 w-4" />,
+              }
+            : {
+                label: "View All Artisans",
+                onClick: () => openDirectory("artisans", "all"),
+                variant: "primary",
+                icon: <Wrench className="h-4 w-4" />,
+              }
+        }
         secondaryCta={{
-          label: "Live Dispatch Bookings",
+          label: "Go to Bookings",
           href: "/admin/bookings",
           variant: "secondary",
+          icon: <CalendarCheck className="h-4 w-4" />,
           trailingArrow: true,
         }}
       />
 
       <AdminWorkspaceSlab tone="pearl" withPearlAsset>
-        {/* KPI Metric Summary Cards */}
-        <ArtisansKpiSummary
-          counts={counts}
-          customersCount={customers.length}
-          adminsCount={admins.length}
-        />
-
-        {/* Inline Form to Add, Edit, and Manage Users */}
-        <div className="mt-6">
-          <ArtisanUserForm
-            formRef={formRef}
-            open={formOpen}
-            onOpenChange={setFormOpen}
-            formData={formData}
-            onUpdateField={updateField}
-            onSetFormGroup={setFormGroup}
-            onReset={() => resetForm(formData.formGroup)}
-            onSubmit={handleFormSubmit}
-            saving={saving}
-            savedMessage={savedBanner}
-          />
-        </div>
-
-        {/* Filter & Search Bar */}
-        <div className="mt-6 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <AdminSegmentedTabs
-            options={tabOptions}
-            value={filter}
-            onChange={(val) => {
-              setFilter(val);
-              clearSelection();
+        {/* LAYER 1: Progressive Action Hub (Always clear, plain-English entry points) */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <AdminHubCard
+            title="Customers"
+            description="People who request and book skilled artisans."
+            count={customers.length}
+            countLabel={`${activeCustomersCount} active`}
+            icon={<Users className="h-4 w-4 text-ink-on-blue" />}
+            ringTone="blue"
+            isActive={activeView === "customers"}
+            viewLabel="View Customers"
+            onView={() => openDirectory("customers")}
+            addLabel="Add"
+            onAdd={() => {
+              setEditingCustomer(null);
+              setCustomerModalOpen(true);
             }}
-            ariaLabel="Filter users by role and verification status"
-            layoutId="artisans-kyc-tab-pill"
           />
 
-          <AdminSearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder="Search customers, artisans, or admins..."
+          <AdminHubCard
+            title="Artisans"
+            description="Verified tradespeople who accept and complete jobs."
+            count={counts.all}
+            countLabel={`${counts.verified} verified`}
+            icon={<Wrench className="h-4 w-4 text-accent-sky" />}
+            ringTone="ink"
+            alertBadge={
+              counts.pending > 0 ? `${counts.pending} Pending KYC` : "All KYC Verified"
+            }
+            alertTone={counts.pending > 0 ? "porcelain" : "sky"}
+            isActive={activeView === "artisans"}
+            viewLabel="View Artisans"
+            onView={() => openDirectory("artisans", "all")}
+            addLabel="Add"
+            onAdd={() => {
+              setEditingArtisan(null);
+              setArtisanModalOpen(true);
+            }}
+            quickAlertAction={
+              counts.pending > 0
+                ? {
+                    label: `Review ${counts.pending} Pending Artisan KYC`,
+                    onClick: () => openDirectory("artisans", "pending"),
+                  }
+                : undefined
+            }
+          />
+
+          <AdminHubCard
+            title="Admin Team"
+            description="Internal staff handling approvals, bookings, and support."
+            count={admins.length}
+            countLabel={`${activeAdminsCount} active`}
+            icon={<ShieldCheck className="h-4 w-4 text-brand-700" />}
+            ringTone="porcelain"
+            isActive={activeView === "admins"}
+            viewLabel="View Team"
+            onView={() => openDirectory("admins")}
+            addLabel="Add"
+            onAdd={() => {
+              setEditingAdmin(null);
+              setAdminModalOpen(true);
+            }}
           />
         </div>
 
-        {/* Directory Table Views */}
-        <div className="mt-4">
-          {filter === "customers" ? (
-            <CustomersTable
-              filteredCustomers={filteredCustomers}
-              selectedIds={selectedIds}
-              onToggleSelectAll={(checked) => {
-                if (checked) {
-                  setSelectedIds(filteredCustomers.map((c) => c.id));
-                } else {
-                  clearSelection();
-                }
-              }}
-              onToggleSelectOne={toggleSelectOne}
-              onClearSelection={clearSelection}
-              onBatchDelete={async () => {
-                const ids = [...selectedIds];
-                await batchDeleteCustomers(ids);
-                clearSelection();
-              }}
-              onAddNewCustomer={() => {
-                resetForm("customer");
-                scrollToForm();
-              }}
-              onEditCustomer={loadCustomerIntoForm}
-              onToggleStatus={toggleCustomerStatus}
-              onRevokeSessions={revokeUserSessions}
-              onResetPassword={resetUserPassword}
-              onDeleteCustomer={deleteCustomer}
-            />
-          ) : filter === "admins" ? (
-            <AdminsTable
-              filteredAdmins={filteredAdmins}
-              selectedIds={selectedIds}
-              onToggleSelectAll={(checked) => {
-                if (checked) {
-                  setSelectedIds(filteredAdmins.map((a) => a.id));
-                } else {
-                  clearSelection();
-                }
-              }}
-              onToggleSelectOne={toggleSelectOne}
-              onClearSelection={clearSelection}
-              onBatchDelete={async () => {
-                const ids = [...selectedIds];
-                await batchDeleteAdmins(ids);
-                clearSelection();
-              }}
-              onAddNewAdmin={() => {
-                resetForm("admin");
-                scrollToForm();
-              }}
-              onEditAdmin={(adm) => {
-                loadAdminIntoForm(adm);
-                toast.info("Editing Administrator", `Loaded ${adm.name} into focused edit form.`);
-              }}
-              onToggleStatus={toggleAdminStatus}
-              onSoftDeleteAdmin={(adm) => setConfirmingSoftDelete(adm)}
-              onHardDeleteAdmin={(adm) => setConfirmingHardDelete(adm)}
-              onReactivateAdmin={(adm) => setConfirmingReactivate(adm)}
-              onRevokeSessions={revokeUserSessions}
-              onResetPassword={resetUserPassword}
-              onResendInvite={resendAdminInvite}
-              onDeleteAdmin={(id) => {
-                const found = admins.find((a) => a.id === id);
-                if (found) setConfirmingHardDelete(found);
-                else deleteAdmin(id);
-              }}
-            />
-          ) : (
-            <ArtisansTable
-              filteredArtisans={filteredArtisans}
-              selectedIds={selectedIds}
-              busyId={busyId}
-              onToggleSelectAll={toggleSelectAllArtisans}
-              onToggleSelectOne={toggleSelectOne}
-              onClearSelection={clearSelection}
-              onBatchVerify={() => {
-                const ids = [...selectedIds];
-                batchVerifyArtisans(ids);
-                fetch("/api/v1/artisans", {
-                  method: "PATCH",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    ids,
-                    kycStatus: "verified",
-                  }),
-                }).catch(() => null);
-                clearSelection();
-              }}
-              onBatchDelete={() => {
-                const ids = [...selectedIds];
-                batchDeleteArtisans(ids);
-                fetch(
-                  `/api/v1/artisans?ids=${encodeURIComponent(ids.join(","))}`,
-                  { method: "DELETE" }
-                ).catch(() => null);
-                clearSelection();
-              }}
-              onResetFilters={() => {
-                setFilter("artisans_all");
-                setSearch("");
-              }}
-              onAddNewArtisan={() => {
-                resetForm("artisan");
-                scrollToForm();
-              }}
-              onEditArtisan={loadArtisanIntoForm}
-              onUpdateKyc={updateArtisanKyc}
-              onToggleOnline={toggleArtisanOnline}
-              onDeleteArtisan={(id) => {
-                deleteArtisan(id, () => {
-                  if (formData.editingId === id) resetForm("artisan");
-                });
-              }}
-            />
-          )}
+        {/* LAYER 2: On-Demand Minimal Table (Revealed only when a group is selected) */}
+        <div ref={tableSectionRef} className="mt-6 scroll-mt-24">
+          <AnimatePresence mode="wait">
+            {activeView === null ? (
+              <motion.div
+                key="hub-idle-hint"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: motionTokens.duration.fast }}
+                className="surface-gloss-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4"
+              >
+                <div className="space-y-0.5">
+                  <p className="font-display text-sm font-extrabold text-brand-950">
+                    Choose a user group above to inspect records
+                  </p>
+                  <p className="text-xs font-medium text-ink-secondary">
+                    Tables stay out of your way until you need to browse, filter, or manage Customers, Artisans, or your Admin Team.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <CtaButton
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => openDirectory("customers")}
+                  >
+                    Customers
+                  </CtaButton>
+                  <CtaButton
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => openDirectory("artisans", "all")}
+                  >
+                    Artisans
+                  </CtaButton>
+                  <CtaButton
+                    variant="secondary"
+                    size="xs"
+                    onClick={() => openDirectory("admins")}
+                  >
+                    Admin Team
+                  </CtaButton>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key={`directory-${activeView}`}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: motionTokens.duration.base }}
+                className="space-y-4"
+              >
+                {/* Directory Context Bar: Back to Hub + Status Filter + Search */}
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <CtaButton
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => {
+                        setActiveView(null);
+                        clearSelection();
+                      }}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Hide Table</span>
+                    </CtaButton>
+
+                    {activeView === "artisans" && (
+                      <AdminSegmentedTabs
+                        options={artisanFilterOptions}
+                        value={kycFilter}
+                        onChange={(val) => {
+                          setKycFilter(val);
+                          clearSelection();
+                        }}
+                        ariaLabel="Filter artisans by KYC status"
+                        layoutId="artisans-kyc-filter-pill"
+                      />
+                    )}
+
+                    {activeView === "customers" && (
+                      <AdminSegmentedTabs
+                        options={customerFilterOptions}
+                        value={customerFilter}
+                        onChange={(val) => {
+                          setCustomerFilter(val);
+                          clearSelection();
+                        }}
+                        ariaLabel="Filter customers by status"
+                        layoutId="customers-status-filter-pill"
+                      />
+                    )}
+
+                    {activeView === "admins" && (
+                      <AdminSegmentedTabs
+                        options={adminFilterOptions}
+                        value={adminFilter}
+                        onChange={(val) => {
+                          setAdminFilter(val);
+                          clearSelection();
+                        }}
+                        ariaLabel="Filter administrators by status"
+                        layoutId="admins-status-filter-pill"
+                      />
+                    )}
+                  </div>
+
+                  <AdminSearchInput
+                    value={search}
+                    onChange={setSearch}
+                    placeholder={
+                      activeView === "customers"
+                        ? "Search customer name, email, or city..."
+                        : activeView === "artisans"
+                          ? "Search artisan name, trade, or city..."
+                          : "Search admin name, email, or role..."
+                    }
+                  />
+                </div>
+
+                {activeView === "customers" && (
+                  <CustomersTable
+                    filteredCustomers={filteredCustomers}
+                    selectedIds={selectedIds}
+                    onToggleSelectAll={toggleSelectAllVisible}
+                    onToggleSelectOne={toggleSelectOne}
+                    onClearSelection={clearSelection}
+                    onBatchDelete={async () => {
+                      const ids = [...selectedIds];
+                      await batchDeleteCustomers(ids);
+                      toast.success(
+                        "Customers Removed",
+                        `Removed ${ids.length} customer record(s).`
+                      );
+                      clearSelection();
+                    }}
+                    onAddNewCustomer={() => {
+                      setEditingCustomer(null);
+                      setCustomerModalOpen(true);
+                    }}
+                    onViewCustomer={(cust) =>
+                      setDetailTarget({ kind: "customer", record: cust })
+                    }
+                    onEditCustomer={(cust) => {
+                      setEditingCustomer(cust);
+                      setCustomerModalOpen(true);
+                    }}
+                    onToggleStatus={async (id) => {
+                      await toggleCustomerStatus(id);
+                      toast.success("Status Updated", "Customer account status updated.");
+                    }}
+                    onDeleteCustomer={(cust) => setConfirmDeleteCustomer(cust)}
+                  />
+                )}
+
+                {activeView === "artisans" && (
+                  <ArtisansTable
+                    filteredArtisans={filteredArtisans}
+                    selectedIds={selectedIds}
+                    busyId={busyId}
+                    onToggleSelectAll={toggleSelectAllVisible}
+                    onToggleSelectOne={toggleSelectOne}
+                    onClearSelection={clearSelection}
+                    onBatchVerify={() => {
+                      const ids = [...selectedIds];
+                      batchVerifyArtisans(ids);
+                      fetch("/api/v1/artisans", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          ids,
+                          kycStatus: "verified",
+                        }),
+                      })
+                        .then(() =>
+                          toast.success(
+                            "Artisans Verified",
+                            `Approved KYC for ${ids.length} artisan(s).`
+                          )
+                        )
+                        .catch(() => null);
+                      clearSelection();
+                    }}
+                    onBatchDelete={() => {
+                      const ids = [...selectedIds];
+                      batchDeleteArtisans(ids);
+                      fetch(
+                        `/api/v1/artisans?ids=${encodeURIComponent(ids.join(","))}`,
+                        { method: "DELETE" }
+                      )
+                        .then(() =>
+                          toast.success(
+                            "Artisans Removed",
+                            `Removed ${ids.length} artisan record(s).`
+                          )
+                        )
+                        .catch(() => null);
+                      clearSelection();
+                    }}
+                    onResetFilters={() => {
+                      setKycFilter("all");
+                      setSearch("");
+                    }}
+                    onAddNewArtisan={() => {
+                      setEditingArtisan(null);
+                      setArtisanModalOpen(true);
+                    }}
+                    onViewArtisan={(art) =>
+                      setDetailTarget({ kind: "artisan", record: art })
+                    }
+                    onEditArtisan={(art) => {
+                      setEditingArtisan(art);
+                      setArtisanModalOpen(true);
+                    }}
+                    onReviewKyc={(art) => setKycReviewArtisan(art)}
+                    onToggleOnline={async (art) => {
+                      await toggleArtisanOnline(art);
+                      toast.info(
+                        "Availability Updated",
+                        `${art.name} is now ${art.isOnline ? "Offline" : "Online"}.`
+                      );
+                    }}
+                    onDeleteArtisan={(art) => setConfirmDeleteArtisan(art)}
+                  />
+                )}
+
+                {activeView === "admins" && (
+                  <AdminsTable
+                    filteredAdmins={filteredAdmins}
+                    selectedIds={selectedIds}
+                    onToggleSelectAll={toggleSelectAllVisible}
+                    onToggleSelectOne={toggleSelectOne}
+                    onClearSelection={clearSelection}
+                    onBatchDelete={async () => {
+                      const ids = [...selectedIds];
+                      await batchDeleteAdmins(ids);
+                      toast.success(
+                        "Administrators Removed",
+                        `Removed ${ids.length} administrator account(s).`
+                      );
+                      clearSelection();
+                    }}
+                    onAddNewAdmin={() => {
+                      setEditingAdmin(null);
+                      setAdminModalOpen(true);
+                    }}
+                    onViewAdmin={(adm) =>
+                      setDetailTarget({ kind: "admin", record: adm })
+                    }
+                    onEditAdmin={(adm) => {
+                      setEditingAdmin(adm);
+                      setAdminModalOpen(true);
+                    }}
+                    onSoftDeleteAdmin={(adm) => setConfirmSuspendAdmin(adm)}
+                    onReactivateAdmin={(adm) => setConfirmReactivateAdmin(adm)}
+                    onHardDeleteAdmin={(adm) => setConfirmDeleteAdmin(adm)}
+                  />
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </AdminWorkspaceSlab>
 
-      {/* 1. Modal: Edit Administrator Details Confirmation */}
-      <AdminDialogModal
-        open={confirmingAdminUpdate}
-        onOpenChange={setConfirmingAdminUpdate}
-        eyebrow="Confirm Administrator Update"
-        title={`Save Changes to ${formData.name || "Administrator"}?`}
-        description="Please review the modified administrator details before applying them."
-        confirmLabel="Save changes"
-        cancelLabel="Review & Edit"
-        variant="primary"
-        confirmLoading={saving}
-        onConfirm={handleConfirmAdminUpdate}
-      >
-        <div className="space-y-2.5 rounded-2xl border-2 border-brand-100 bg-white/90 p-4">
-          <div className="flex justify-between items-center py-1.5 border-b border-surface-frost">
-            <span className="font-semibold text-ink-secondary text-xs">Full Legal Name</span>
-            <span className="font-extrabold text-brand-950 text-xs sm:text-sm">{formData.name}</span>
-          </div>
-          <div className="flex justify-between items-center py-1.5 border-b border-surface-frost">
-            <span className="font-semibold text-ink-secondary text-xs">Email Address</span>
-            <span className="font-extrabold text-brand-950 text-xs sm:text-sm">{formData.email}</span>
-          </div>
-          <div className="flex justify-between items-center py-1.5 border-b border-surface-frost">
-            <span className="font-semibold text-ink-secondary text-xs">Phone Number</span>
-            <span className="font-extrabold text-brand-950 text-xs sm:text-sm">{formData.phone}</span>
-          </div>
-          <div className="flex justify-between items-center py-1.5 border-b border-surface-frost">
-            <span className="font-semibold text-ink-secondary text-xs">Password Rotation</span>
-            <span
-              className={cn(
-                "font-extrabold text-xs px-2.5 py-0.5 rounded-pill",
-                formData.password && formData.password.trim().length >= 8
-                  ? "bg-amber-100 text-amber-900 border border-amber-300"
-                  : "bg-surface-mist text-ink-secondary"
-              )}
-            >
-              {formData.password && formData.password.trim().length >= 8
-                ? "Password will be rotated"
-                : "Password unchanged"}
-            </span>
-          </div>
-          <div className="flex justify-between items-center py-1.5">
-            <span className="font-semibold text-ink-secondary text-xs">Clearance Scope</span>
-            <span className="font-extrabold text-brand-950 text-xs capitalize">
-              {formData.adminScope.replace("_", " ")}
-            </span>
-          </div>
-        </div>
-      </AdminDialogModal>
-
-      {/* 2. Modal: Soft Delete Confirmation */}
-      <AdminDialogModal
-        open={Boolean(confirmingSoftDelete)}
-        onOpenChange={(op) => {
-          if (!op) setConfirmingSoftDelete(null);
+      {/* LAYER 3: Single-Action Modals & Connected Detail Modal */}
+      <CustomerFormModal
+        open={customerModalOpen}
+        onOpenChange={setCustomerModalOpen}
+        editingCustomer={editingCustomer}
+        saving={saving}
+        onSubmit={async (values) => {
+          const result = await saveCustomer(values);
+          if (result.ok) {
+            toast.success(
+              values.editingId ? "Customer Updated" : "Customer Added",
+              result.message
+            );
+            return true;
+          }
+          toast.error("Action Failed", result.message);
+          return false;
         }}
-        eyebrow="Soft Delete Administrator"
-        title="Confirm Soft Delete (Suspend Account)?"
-        description={`Are you sure you want to soft delete and suspend ${confirmingSoftDelete?.name} (${confirmingSoftDelete?.email})?`}
-        confirmLabel="Soft Delete Admin"
-        cancelLabel="Cancel"
-        variant="warning"
-        confirmLoading={busyId === confirmingSoftDelete?.id}
-        onConfirm={handleConfirmSoftDelete}
-      >
-        <div className="rounded-2xl border-2 border-amber-200 bg-amber-50/80 p-4 space-y-2 text-xs text-amber-950">
-          <p className="font-bold">
-            What happens when an administrator is soft deleted:
-          </p>
-          <ul className="list-disc list-inside space-y-1 text-ink-primary font-medium">
-            <li>All active login sessions are revoked immediately across all devices.</li>
-            <li>The administrator will be blocked from logging into the portal.</li>
-            <li>All historical audit logs and actions remain intact for compliance.</li>
-            <li>You can restore and reactivate this administrator account at any time.</li>
-          </ul>
-        </div>
-      </AdminDialogModal>
+      />
 
-      {/* 3. Modal: Hard Delete Confirmation */}
-      <AdminDialogModal
-        open={Boolean(confirmingHardDelete)}
-        onOpenChange={(op) => {
-          if (!op) setConfirmingHardDelete(null);
+      <ArtisanFormModal
+        open={artisanModalOpen}
+        onOpenChange={setArtisanModalOpen}
+        editingArtisan={editingArtisan}
+        categories={initialCategories}
+        saving={saving}
+        onSubmit={async (values) => {
+          const result = await saveArtisan(values);
+          if (result.ok) {
+            toast.success(
+              values.editingId ? "Artisan Updated" : "Artisan Added",
+              result.message
+            );
+            return true;
+          }
+          toast.error("Action Failed", result.message);
+          return false;
         }}
-        eyebrow="Permanent Hard Deletion"
-        title="Permanently Delete Administrator?"
-        description={`This action will completely erase the administrator record for ${confirmingHardDelete?.name} (${confirmingHardDelete?.email}).`}
-        confirmLabel="Hard Delete Admin"
-        cancelLabel="Cancel"
+      />
+
+      <ArtisanKycModal
+        open={Boolean(kycReviewArtisan)}
+        onOpenChange={(open) => {
+          if (!open) setKycReviewArtisan(null);
+        }}
+        artisan={kycReviewArtisan}
+        saving={saving}
+        onSubmit={async (artisanId, values) => {
+          const result = await reviewArtisanKyc(artisanId, values);
+          if (result.ok) {
+            toast.success("KYC Updated", result.message);
+            return true;
+          }
+          toast.error("KYC Update Failed", result.message);
+          return false;
+        }}
+      />
+
+      <AdminTeamFormModal
+        open={adminModalOpen}
+        onOpenChange={setAdminModalOpen}
+        editingAdmin={editingAdmin}
+        saving={saving}
+        onSubmit={async (values) => {
+          const result = await saveAdmin(values);
+          if (result.ok) {
+            toast.success(
+              values.editingId ? "Administrator Updated" : "Administrator Added",
+              result.message
+            );
+            return true;
+          }
+          toast.error("Action Failed", result.message);
+          return false;
+        }}
+      />
+
+      <UserDetailModal
+        target={detailTarget}
+        onClose={() => setDetailTarget(null)}
+        connectedBookings={detailBookings}
+        busyId={busyId}
+        onEditCustomer={(cust) => {
+          setEditingCustomer(cust);
+          setCustomerModalOpen(true);
+        }}
+        onEditArtisan={(art) => {
+          setEditingArtisan(art);
+          setArtisanModalOpen(true);
+        }}
+        onReviewKyc={(art) => setKycReviewArtisan(art)}
+        onEditAdmin={(adm) => {
+          setEditingAdmin(adm);
+          setAdminModalOpen(true);
+        }}
+        onRevokeSessions={async (id) => {
+          const ok = await revokeUserSessions(id);
+          if (ok) {
+            toast.success("Sessions Revoked", "Administrator signed out everywhere.");
+          } else {
+            toast.error("Failed", "Could not revoke active sessions.");
+          }
+        }}
+        onResetPassword={async (id) => {
+          const ok = await resetUserPassword(id);
+          if (ok) {
+            toast.success("Reset Link Sent", "Password reset email delivered.");
+          } else {
+            toast.error("Failed", "Could not send password reset email.");
+          }
+        }}
+        onResendInvite={async (id) => {
+          const ok = await resendAdminInvite(id);
+          if (ok) {
+            toast.success("Credentials Sent", "New temporary password emailed.");
+          } else {
+            toast.error("Failed", "Could not resend temporary credentials.");
+          }
+        }}
+      />
+
+      {/* Focused Destructive Confirmation Dialogs */}
+      <AdminDialogModal
+        open={Boolean(confirmDeleteCustomer)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteCustomer(null);
+        }}
+        eyebrow="Delete Customer"
+        title={`Delete ${confirmDeleteCustomer?.name}?`}
+        description={`This will remove ${confirmDeleteCustomer?.email} from the platform.`}
+        confirmLabel="Delete Customer"
         variant="danger"
-        confirmLoading={busyId === confirmingHardDelete?.id}
-        onConfirm={handleConfirmHardDelete}
-      >
-        <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/80 p-4 space-y-2 text-xs text-rose-950">
-          <p className="font-bold">
-            Warning: This action is permanent and cannot be undone!
-          </p>
-          <ul className="list-disc list-inside space-y-1 text-ink-primary font-medium">
-            <li>The administrator profile and authentication credentials will be removed.</li>
-            <li>The account cannot be recovered once hard deleted.</li>
-            <li>If you want to temporarily revoke access while preserving records, use Soft Delete instead.</li>
-          </ul>
-        </div>
-      </AdminDialogModal>
-
-      {/* 4. Modal: Reactivate Confirmation */}
-      <AdminDialogModal
-        open={Boolean(confirmingReactivate)}
-        onOpenChange={(op) => {
-          if (!op) setConfirmingReactivate(null);
+        confirmLoading={busyId === confirmDeleteCustomer?.id}
+        onConfirm={async () => {
+          if (!confirmDeleteCustomer) return;
+          const target = confirmDeleteCustomer;
+          await deleteCustomer(target.id);
+          toast.success("Customer Deleted", `${target.name} has been removed.`);
+          setConfirmDeleteCustomer(null);
         }}
-        eyebrow="Restore Administrator Access"
-        title={`Reactivate ${confirmingReactivate?.name}?`}
-        description={`This will restore administrator privileges and portal login access for ${confirmingReactivate?.email}.`}
-        confirmLabel="Reactivate Administrator"
-        cancelLabel="Cancel"
+      />
+
+      <AdminDialogModal
+        open={Boolean(confirmDeleteArtisan)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteArtisan(null);
+        }}
+        eyebrow="Delete Artisan"
+        title={`Delete ${confirmDeleteArtisan?.name}?`}
+        description={`This will permanently remove ${confirmDeleteArtisan?.name} (${confirmDeleteArtisan?.trade}) from the artisan directory.`}
+        confirmLabel="Delete Artisan"
+        variant="danger"
+        confirmLoading={busyId === confirmDeleteArtisan?.id}
+        onConfirm={async () => {
+          if (!confirmDeleteArtisan) return;
+          const target = confirmDeleteArtisan;
+          await deleteArtisan(target.id);
+          toast.success("Artisan Deleted", `${target.name} has been removed.`);
+          setConfirmDeleteArtisan(null);
+        }}
+      />
+
+      <AdminDialogModal
+        open={Boolean(confirmSuspendAdmin)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmSuspendAdmin(null);
+        }}
+        eyebrow="Suspend Administrator"
+        title={`Suspend ${confirmSuspendAdmin?.name}?`}
+        description="Active sessions will be revoked immediately and login will be blocked. You can reactivate this account anytime."
+        confirmLabel="Suspend Access"
+        variant="warning"
+        confirmLoading={busyId === confirmSuspendAdmin?.id}
+        onConfirm={async () => {
+          if (!confirmSuspendAdmin) return;
+          const target = confirmSuspendAdmin;
+          const ok = await softDeleteAdmin(target.id);
+          if (ok) {
+            toast.success("Access Suspended", `${target.name} has been suspended.`);
+            setConfirmSuspendAdmin(null);
+          } else {
+            toast.error("Action Failed", "Could not suspend administrator.");
+          }
+        }}
+      />
+
+      <AdminDialogModal
+        open={Boolean(confirmReactivateAdmin)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmReactivateAdmin(null);
+        }}
+        eyebrow="Restore Access"
+        title={`Reactivate ${confirmReactivateAdmin?.name}?`}
+        description={`Restore portal login access for ${confirmReactivateAdmin?.email}.`}
+        confirmLabel="Reactivate Admin"
         variant="success"
-        confirmLoading={busyId === confirmingReactivate?.id}
-        onConfirm={handleConfirmReactivate}
-      >
-        <p className="text-xs text-ink-secondary">
-          The administrator will be able to sign in with their active credentials and resume operations corresponding to their clearance scope.
-        </p>
-      </AdminDialogModal>
+        confirmLoading={busyId === confirmReactivateAdmin?.id}
+        onConfirm={async () => {
+          if (!confirmReactivateAdmin) return;
+          const target = confirmReactivateAdmin;
+          await toggleAdminStatus(target.id);
+          toast.success("Admin Reactivated", `${target.name} can sign in again.`);
+          setConfirmReactivateAdmin(null);
+        }}
+      />
+
+      <AdminDialogModal
+        open={Boolean(confirmDeleteAdmin)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDeleteAdmin(null);
+        }}
+        eyebrow="Permanent Deletion"
+        title={`Permanently delete ${confirmDeleteAdmin?.name}?`}
+        description="This permanently erases the administrator profile and credentials and cannot be undone."
+        confirmLabel="Delete Permanently"
+        variant="danger"
+        confirmLoading={busyId === confirmDeleteAdmin?.id}
+        onConfirm={async () => {
+          if (!confirmDeleteAdmin) return;
+          const target = confirmDeleteAdmin;
+          await deleteAdmin(target.id);
+          toast.success("Administrator Deleted", `${target.name} was permanently removed.`);
+          setConfirmDeleteAdmin(null);
+        }}
+      />
     </div>
   );
 }
-

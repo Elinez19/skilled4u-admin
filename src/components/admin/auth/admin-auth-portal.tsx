@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import {
   CheckCircle2,
   Clock,
@@ -29,15 +28,6 @@ export interface AdminAuthPortalProps {
   initialToken?: string;
   initialEmail?: string;
 }
-
-/**
- * Dedicated Standalone Admin Login Page
- * Enforces:
- * 1. Email & Password Authentication (No Google OAuth for Admins)
- * 2. 6-Digit Email OTP Verification on New Devices (with 30-day Trusted Browser memory)
- * 3. Forced First-Login Password Rotation when `mustChangePassword === true`
- * 4. Self-Service Forgot Password & Secure Reset Password Flow
- */
 export function AdminAuthPortal({
   initialStep,
   initialToken,
@@ -104,7 +94,6 @@ export function AdminAuthPortal({
         <ToolPattern tone="on-blue" />
 
         <div className="relative z-10 mx-auto max-w-5xl px-5 sm:px-8 lg:px-10 py-8 sm:py-11 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
-          {/* Left 6 Cols: Brand Identity, Security Narrative & OffsetRing Motifs */}
           <div className="lg:col-span-6 space-y-4 text-left">
             <Reveal priority className="flex flex-wrap items-center gap-2.5">
               <Link href="/admin" prefetch={false} className="group focus:outline-none">
@@ -161,7 +150,7 @@ export function AdminAuthPortal({
             </Reveal>
           </div>
 
-          {/* Right 6 Cols: Glossy Porcelain Login / MFA / Password Reset Card */}
+          {/* Reset Password Card */}
           <div className="lg:col-span-6">
             <div className="surface-gloss-card relative overflow-hidden p-5 sm:p-7 shadow-gloss-float">
               <div className="pointer-events-none absolute inset-0 select-none opacity-25">
