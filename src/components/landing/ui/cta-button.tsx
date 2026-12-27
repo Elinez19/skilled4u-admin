@@ -110,26 +110,38 @@ export function CtaButton({
     </>
   );
 
+  const isCompact = size === "xs" || size === "sm";
+
   const sharedClasses = cn(
-    "group relative isolate inline-flex items-center justify-center overflow-hidden rounded-pill font-display font-extrabold select-none cursor-pointer transition-shadow focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky disabled:pointer-events-none disabled:opacity-60",
+    "group relative isolate inline-flex items-center justify-center overflow-hidden font-display font-extrabold whitespace-nowrap select-none cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky disabled:pointer-events-none disabled:opacity-55",
     size === "lg"
-      ? "h-14 px-8 text-base gap-3 sm:h-15 sm:px-9 sm:text-lg"
+      ? "h-14 px-8 text-base gap-3 rounded-pill sm:h-15 sm:px-9 sm:text-lg"
       : size === "md"
-        ? "h-12 px-6 text-sm gap-2.5 sm:text-base"
+        ? "h-12 px-6 text-sm gap-2.5 rounded-pill sm:text-base"
         : size === "sm"
-          ? "h-9 px-3.5 text-xs gap-2"
-          : "h-8 px-3 text-xs gap-1.5",
-    isPrimary ? "cta-surface-primary" : "cta-surface-secondary",
+          ? "h-9 px-4 text-xs gap-2 rounded-xl"
+          : "h-8 px-3 text-xs gap-1.5 rounded-xl",
+    isCompact
+      ? isPrimary
+        ? "bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 text-ink-on-blue border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)] hover:from-brand-400 hover:to-brand-600 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(14,70,245,0.34)]"
+        : "bg-gradient-to-b from-white to-brand-50/80 text-brand-700 border border-brand-200 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_1px_3px_rgba(5,17,61,0.08)] hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_3px_8px_rgba(14,70,245,0.14)]"
+      : isPrimary
+        ? "cta-surface-primary"
+        : "cta-surface-secondary",
     className
   );
+
+  const hoverMotion = isCompact
+    ? { y: -1, scale: 1.01 }
+    : { y: -3, scale: 1.02 };
 
   if (href) {
     return (
       <motion.a
         href={href}
         onClick={onClick}
-        whileHover={{ y: -3, scale: 1.02 }}
-        whileTap={{ scale: 0.97 }}
+        whileHover={hoverMotion}
+        whileTap={{ scale: 0.98 }}
         transition={motionTokens.spring.snappy}
         className={sharedClasses}
       >
@@ -143,8 +155,8 @@ export function CtaButton({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      whileHover={disabled ? undefined : { y: -3, scale: 1.02 }}
-      whileTap={disabled ? undefined : { scale: 0.97 }}
+      whileHover={disabled ? undefined : hoverMotion}
+      whileTap={disabled ? undefined : { scale: 0.98 }}
       transition={motionTokens.spring.snappy}
       className={sharedClasses}
     >

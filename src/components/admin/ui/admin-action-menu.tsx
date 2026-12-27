@@ -135,10 +135,10 @@ export function AdminActionMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "group inline-flex h-8 w-8 items-center justify-center rounded-xl border-2 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
+          "group inline-flex h-8 w-8 items-center justify-center rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
           open
-            ? "cta-surface-primary border-brand-600 text-ink-on-blue shadow-gloss-card"
-            : "border-brand-100 bg-surface-porcelain text-brand-800 shadow-gloss-card hover:border-brand-300 hover:bg-brand-50"
+            ? "bg-gradient-to-b from-brand-500 to-brand-700 border-brand-600 text-ink-on-blue shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)]"
+            : "border-brand-200/90 bg-white text-brand-700 shadow-xs hover:border-brand-400 hover:bg-brand-50 hover:text-brand-950"
         )}
       >
         <DotsIcon className="h-4 w-4 shrink-0" aria-hidden="true" />

@@ -95,7 +95,7 @@ export function AdminSidebar({
                           <motion.span
                             layoutId="admin-sidebar-active-pill"
                             transition={motionTokens.spring.snappy}
-                            className="cta-surface-primary absolute inset-0 -z-10 rounded-xl"
+                            className="absolute inset-0 -z-10 rounded-xl bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)]"
                             aria-hidden="true"
                           />
                         )}

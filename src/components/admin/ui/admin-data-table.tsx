@@ -140,7 +140,7 @@ export function AdminTablePagination({
             onClick={() => onPageChange(page - 1)}
             disabled={page <= 1}
             aria-label="Previous page"
-            className="cta-surface-secondary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 font-display text-xs font-extrabold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1 rounded-xl border border-brand-200 bg-gradient-to-b from-white to-brand-50/70 px-2.5 font-display text-xs font-extrabold text-brand-700 shadow-xs transition-all hover:border-brand-400 hover:bg-brand-50 hover:text-brand-950 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Prev</span>
@@ -157,8 +157,8 @@ export function AdminTablePagination({
                 className={cn(
                   "inline-flex h-8 min-w-8 items-center justify-center rounded-xl px-2 font-display text-xs font-extrabold transition-all cursor-pointer",
                   active
-                    ? "cta-surface-primary text-ink-on-blue"
-                    : "cta-surface-secondary text-brand-700 hover:border-brand-400"
+                    ? "bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 text-ink-on-blue border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)]"
+                    : "border border-brand-200 bg-white text-brand-700 shadow-xs hover:border-brand-400 hover:bg-brand-50 hover:text-brand-950"
                 )}
               >
                 {p}
@@ -171,7 +171,7 @@ export function AdminTablePagination({
             onClick={() => onPageChange(page + 1)}
             disabled={page >= totalPages}
             aria-label="Next page"
-            className="cta-surface-secondary inline-flex h-8 items-center gap-1 rounded-xl px-2.5 font-display text-xs font-extrabold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-8 items-center gap-1 rounded-xl border border-brand-200 bg-gradient-to-b from-white to-brand-50/70 px-2.5 font-display text-xs font-extrabold text-brand-700 shadow-xs transition-all hover:border-brand-400 hover:bg-brand-50 hover:text-brand-950 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
           >
             <span className="hidden sm:inline">Next</span>
             <ChevronRight className="h-3.5 w-3.5" />

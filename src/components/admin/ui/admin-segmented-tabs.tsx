@@ -21,8 +21,8 @@ export interface AdminSegmentedTabsProps<T extends string = string> {
 }
 
 /**
- * Reusable Dark-Ink Segmented Pill Switcher
- * Modeled after GoodStuffCatalogSection & FaqsCatalogSection with Framer Motion layoutId.
+ * Glossy Porcelain Segmented Tab Switcher
+ * Crisp cobalt active indicator with clean count chips and smooth spring motion.
  */
 export function AdminSegmentedTabs<T extends string = string>({
   options,
@@ -37,7 +37,7 @@ export function AdminSegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "surface-slab-ink inline-flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-pill border-2 border-brand-700/80 p-1 shadow-gloss-float",
+        "inline-flex flex-wrap items-center gap-1 rounded-2xl border border-brand-200/90 bg-gradient-to-b from-white to-surface-pearl p-1 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_2px_8px_rgba(5,17,61,0.07)]",
         className
       )}
     >
@@ -51,17 +51,17 @@ export function AdminSegmentedTabs<T extends string = string>({
             aria-selected={isActive}
             onClick={() => onChange(option.id)}
             className={cn(
-              "relative isolate inline-flex items-center gap-1.5 rounded-pill px-3 py-1.5 sm:px-4 sm:py-2 font-display text-xs font-extrabold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
+              "relative isolate inline-flex h-8 items-center gap-1.5 rounded-xl px-3 font-display text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
               isActive
                 ? "text-ink-on-blue"
-                : "text-ink-on-blue-muted hover:text-ink-on-blue"
+                : "text-brand-800 hover:bg-brand-50/90 hover:text-brand-950"
             )}
           >
             {isActive && (
               <motion.span
                 layoutId={layoutId}
                 transition={motionTokens.spring.snappy}
-                className="cta-surface-primary absolute inset-0 -z-10 rounded-pill"
+                className="absolute inset-0 -z-10 rounded-xl bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)]"
                 aria-hidden="true"
               />
             )}
@@ -69,10 +69,10 @@ export function AdminSegmentedTabs<T extends string = string>({
             {typeof option.count === "number" && (
               <span
                 className={cn(
-                  "relative z-10 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-pill px-1.5 font-display text-[10px] font-extrabold",
+                  "relative z-10 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 font-display text-[10px] font-extrabold transition-colors",
                   isActive
-                    ? "bg-brand-950/60 text-accent-gold"
-                    : "bg-brand-900 text-accent-sky"
+                    ? "bg-white/20 text-white"
+                    : "bg-brand-50 text-brand-700 border border-brand-100"
                 )}
               >
                 {option.count}
@@ -84,4 +84,3 @@ export function AdminSegmentedTabs<T extends string = string>({
     </div>
   );
 }
-
