@@ -146,6 +146,7 @@ export const auth = betterAuth({
     ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
     ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
     "skilled4u://*",
+    "skilled4uapp://*",
     "skilled4u-artisan://*",
     "skilled4u-customer://*",
   ],

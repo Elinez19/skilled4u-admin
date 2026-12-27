@@ -28,6 +28,22 @@ export const ajBase = hasLiveArcjetKey
     })
   : null;
 
+const ajBaseMobile = hasLiveArcjetKey
+  ? arcjet({
+      key: rawArcjetKey,
+      characteristics: ["ip.src"],
+      rules: [shield({ mode: arcjetMode })],
+    })
+  : null;
+
+function isMobileAppRequest(req: NextRequest): boolean {
+  const clientHeader = req.headers.get("x-skilled4u-client")?.toLowerCase();
+  if (clientHeader === "mobile") return true;
+  const authHeader = req.headers.get("authorization");
+  if (authHeader?.toLowerCase().startsWith("bearer ")) return true;
+  return false;
+}
+
 const ajLogin = ajBase
   ? ajBase.withRule(
       slidingWindow({
@@ -38,8 +54,28 @@ const ajLogin = ajBase
     )
   : null;
 
+const ajLoginMobile = ajBaseMobile
+  ? ajBaseMobile.withRule(
+      slidingWindow({
+        mode: arcjetMode,
+        interval: "10m",
+        max: 10,
+      })
+    )
+  : null;
+
 const ajOtp = ajBase
   ? ajBase.withRule(
+      slidingWindow({
+        mode: arcjetMode,
+        interval: "10m",
+        max: 5,
+      })
+    )
+  : null;
+
+const ajOtpMobile = ajBaseMobile
+  ? ajBaseMobile.withRule(
       slidingWindow({
         mode: arcjetMode,
         interval: "10m",
@@ -65,8 +101,35 @@ const ajRegister = ajBase
       )
   : null;
 
+const ajRegisterMobile = ajBaseMobile
+  ? ajBaseMobile
+      .withRule(
+        slidingWindow({
+          mode: arcjetMode,
+          interval: "15m",
+          max: 5,
+        })
+      )
+      .withRule(
+        validateEmail({
+          mode: arcjetMode,
+          deny: ["DISPOSABLE", "INVALID", "NO_MX_RECORDS"],
+        })
+      )
+  : null;
+
 const ajMutation = ajBase
   ? ajBase.withRule(
+      slidingWindow({
+        mode: arcjetMode,
+        interval: "1m",
+        max: 60,
+      })
+    )
+  : null;
+
+const ajMutationMobile = ajBaseMobile
+  ? ajBaseMobile.withRule(
       slidingWindow({
         mode: arcjetMode,
         interval: "1m",
@@ -182,9 +245,10 @@ export async function protectAuthLogin(
     );
   }
 
-  if (ajLogin) {
+  const activeAjLogin = isMobileAppRequest(req) ? ajLoginMobile : ajLogin;
+  if (activeAjLogin) {
     try {
-      const decision = await ajLogin.protect(req);
+      const decision = await activeAjLogin.protect(req);
       if (decision.isDenied()) {
         return NextResponse.json(
           {
@@ -259,9 +323,10 @@ export async function protectOtpEndpoint(
     );
   }
 
-  if (ajOtp) {
+  const activeAjOtp = isMobileAppRequest(req) ? ajOtpMobile : ajOtp;
+  if (activeAjOtp) {
     try {
-      const decision = await ajOtp.protect(req);
+      const decision = await activeAjOtp.protect(req);
       if (decision.isDenied()) {
         return NextResponse.json(
           {
@@ -318,9 +383,12 @@ export async function protectRegistration(
     );
   }
 
-  if (ajRegister) {
+  const activeAjRegister = isMobileAppRequest(req)
+    ? ajRegisterMobile
+    : ajRegister;
+  if (activeAjRegister) {
     try {
-      const decision = await ajRegister.protect(req, { email: normalizedEmail });
+      const decision = await activeAjRegister.protect(req, { email: normalizedEmail });
       if (decision.isDenied()) {
         if (decision.reason.isEmail()) {
           return NextResponse.json(
@@ -368,9 +436,12 @@ export async function protectMutationApi(
     );
   }
 
-  if (ajMutation) {
+  const activeAjMutation = isMobileAppRequest(req)
+    ? ajMutationMobile
+    : ajMutation;
+  if (activeAjMutation) {
     try {
-      const decision = await ajMutation.protect(req);
+      const decision = await activeAjMutation.protect(req);
       if (decision.isDenied()) {
         return NextResponse.json(
           {

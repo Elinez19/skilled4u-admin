@@ -3,10 +3,10 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { and, desc, eq, ilike, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { artisans, reviews, type ReviewRow } from "@/db/schema";
+import { artisans, bookings, reviews, type ReviewRow } from "@/db/schema";
 import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
-import { requireAdmin } from "@/lib/auth-guard";
+import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
 import type {
   ReviewModerationStatus,
   ReviewRecord,
@@ -15,11 +15,11 @@ import type {
 const reviewStatusSchema = z.enum(["verified", "pending", "rejected"]);
 
 const createReviewSchema = z.object({
-  clientName: z.string().trim().min(2, "Customer name is required").max(120),
+  clientName: z.string().trim().min(2, "Customer name is required").max(120).optional(),
   artisanId: z.string().trim().min(1).optional(),
   artisanName: z.string().trim().min(1).max(120).optional(),
   bookingId: z.string().trim().min(1).optional().nullable(),
-  serviceTitle: z.string().trim().min(2, "Service title is required").max(200),
+  serviceTitle: z.string().trim().min(2, "Service title is required").max(200).optional(),
   rating: z.coerce.number().int().min(1).max(5),
   comment: z.string().trim().min(3, "Review comment is required").max(1500),
   status: reviewStatusSchema.optional().default("verified"),
@@ -176,8 +176,11 @@ export async function POST(req: NextRequest) {
     const blocked = await protectMutationApi(req);
     if (blocked) return blocked;
 
-    const adminGuard = await requireAdmin(req);
-    if (!adminGuard.ok) return adminGuard.response;
+    const authGuard = await requireAuth(req, ["client", "admin"]);
+    if (!authGuard.ok) return authGuard.response;
+
+    const caller = authGuard.auth.user;
+    const isAdmin = normalizeUserRole(caller.role) === "admin";
 
     const rawBody = await req.json().catch(() => ({}));
     const parsed = createReviewSchema.safeParse(rawBody);
@@ -189,7 +192,95 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
-    const matchedArtisan = await resolveArtisan(data.artisanId, data.artisanName);
+    let resolvedArtisanId = data.artisanId;
+    let resolvedArtisanName = data.artisanName;
+    let resolvedClientName = isAdmin
+      ? data.clientName || caller.name
+      : caller.name || data.clientName || "Skilled4U Customer";
+    let resolvedServiceTitle = data.serviceTitle || "";
+    const resolvedBookingId = data.bookingId || null;
+
+    if (!isAdmin) {
+      if (!resolvedBookingId) {
+        return NextResponse.json(
+          {
+            error: "bookingId is required to submit a verified customer review.",
+            code: "BOOKING_REQUIRED",
+          },
+          { status: 400 }
+        );
+      }
+
+      const [booking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, resolvedBookingId))
+        .limit(1);
+
+      if (!booking) {
+        return NextResponse.json(
+          { error: "Referenced booking not found.", code: "NOT_FOUND" },
+          { status: 404 }
+        );
+      }
+
+      const isOwner =
+        booking.clientId === caller.id ||
+        booking.clientEmail.toLowerCase() === caller.email.toLowerCase();
+
+      if (!isOwner) {
+        return NextResponse.json(
+          {
+            error: "Forbidden: You can only review your own bookings.",
+            code: "FORBIDDEN",
+          },
+          { status: 403 }
+        );
+      }
+
+      if (booking.status !== "completed") {
+        return NextResponse.json(
+          {
+            error: "You can submit a review once this booking is marked completed.",
+            code: "BOOKING_NOT_COMPLETED",
+          },
+          { status: 409 }
+        );
+      }
+
+      const [existingReview] = await db
+        .select({ id: reviews.id })
+        .from(reviews)
+        .where(eq(reviews.bookingId, booking.id))
+        .limit(1);
+
+      if (existingReview) {
+        return NextResponse.json(
+          {
+            error: "You have already submitted a review for this booking.",
+            code: "REVIEW_ALREADY_EXISTS",
+          },
+          { status: 409 }
+        );
+      }
+
+      resolvedArtisanId = booking.artisanId;
+      resolvedArtisanName = booking.artisanName;
+      resolvedClientName = caller.name || booking.clientName;
+      resolvedServiceTitle = data.serviceTitle || booking.serviceTitle;
+    }
+
+    if (!resolvedServiceTitle) {
+      return NextResponse.json(
+        { error: "Service title is required" },
+        { status: 400 }
+      );
+    }
+
+    const matchedArtisan = await resolveArtisan(
+      resolvedArtisanId,
+      resolvedArtisanName
+    );
     if (!matchedArtisan) {
       return NextResponse.json(
         {
@@ -201,36 +292,40 @@ export async function POST(req: NextRequest) {
     }
 
     const id = `rev_${crypto.randomUUID().slice(0, 12)}`;
-    const isVerified = data.status === "verified";
+    const reviewStatus = isAdmin ? data.status : "verified";
+    const isVerified = reviewStatus === "verified";
 
     const [created] = await db
       .insert(reviews)
       .values({
         id,
-        bookingId: data.bookingId || null,
+        bookingId: resolvedBookingId,
         artisanId: matchedArtisan.id,
-        clientName: data.clientName,
-        serviceTitle: data.serviceTitle,
+        clientName: resolvedClientName,
+        clientAvatar: caller.image || null,
+        serviceTitle: resolvedServiceTitle,
         rating: data.rating,
         comment: data.comment,
         isVerified,
-        status: data.status,
+        status: reviewStatus,
       })
       .returning();
 
     await recalculateArtisanRating([matchedArtisan.id]);
 
-    await recordAdminAudit({
-      actorId: adminGuard.auth.user.id,
-      actorEmail: adminGuard.auth.user.email,
-      action: "manage_review",
-      details: {
-        operation: "create",
-        id: created.id,
-        artisanId: matchedArtisan.id,
-        rating: created.rating,
-      },
-    });
+    if (isAdmin) {
+      await recordAdminAudit({
+        actorId: caller.id,
+        actorEmail: caller.email,
+        action: "manage_review",
+        details: {
+          operation: "create",
+          id: created.id,
+          artisanId: matchedArtisan.id,
+          rating: created.rating,
+        },
+      });
+    }
 
     return NextResponse.json(
       { data: serializeReviewRow(created, matchedArtisan.name) },

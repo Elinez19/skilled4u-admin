@@ -29,6 +29,7 @@ const initializePaymentSchema = z.object({
     .enum(["card", "bank_transfer", "mobile_money", "usdt"])
     .optional()
     .default("card"),
+  callbackUrl: z.string().trim().max(500).optional(),
   simulateEscrowed: z.boolean().optional(),
 });
 
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
       amount,
       currency,
       paymentMethod,
+      callbackUrl,
       simulateEscrowed,
     } = parsed.data;
 
@@ -136,6 +138,18 @@ export async function POST(req: NextRequest) {
 
     const reference = `BCHS-S4U-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const isAllowedCallback =
+      typeof callbackUrl === "string" &&
+      (callbackUrl.startsWith("skilled4u://") ||
+        callbackUrl.startsWith("skilled4uapp://") ||
+        callbackUrl.startsWith("skilled4u-customer://") ||
+        callbackUrl.startsWith("exp://") ||
+        callbackUrl.startsWith(appUrl));
+    const resolvedCallbackUrl = isAllowedCallback
+      ? callbackUrl
+      : isAdmin
+        ? `${appUrl}/admin/payments`
+        : appUrl;
 
     const bachsResult = await initializeBachsPayment({
       amount: resolvedAmount,
@@ -143,7 +157,7 @@ export async function POST(req: NextRequest) {
       customerEmail: resolvedClientEmail,
       customerName: resolvedClientName,
       reference,
-      callbackUrl: isAdmin ? `${appUrl}/admin/payments` : appUrl,
+      callbackUrl: resolvedCallbackUrl,
       paymentMethods: [paymentMethod as BachsPaymentMethod],
       metadata: {
         bookingId: bookingId || null,

@@ -22,7 +22,8 @@ function isTrustedOrigin(origin: string): boolean {
   return (
     ALLOWED_ORIGINS.has(origin) ||
     origin.startsWith("exp://") ||
-    origin.startsWith("skilled4u://")
+    origin.startsWith("skilled4u://") ||
+    origin.startsWith("skilled4uapp://")
   );
 }
 
@@ -41,7 +42,7 @@ export function proxy(request: NextRequest) {
     const corsHeaders: Record<string, string> = {
       "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       "Access-Control-Allow-Headers":
-        "Content-Type, Authorization, X-Requested-With, Accept",
+        "Content-Type, Authorization, X-Requested-With, Accept, X-Skilled4U-Client",
       "Access-Control-Expose-Headers": "set-auth-token",
     };
 

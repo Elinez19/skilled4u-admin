@@ -154,6 +154,7 @@ export async function GET(req: NextRequest) {
     const targetCallback = statePayload.callbackUrl || "/admin";
     const isMobileDeepLink =
       targetCallback.startsWith("skilled4u://") ||
+      targetCallback.startsWith("skilled4uapp://") ||
       targetCallback.startsWith("skilled4u-artisan://") ||
       targetCallback.startsWith("skilled4u-customer://") ||
       targetCallback.startsWith("exp://");

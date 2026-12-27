@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { desc, eq, inArray } from "drizzle-orm";
+import { desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { bookings, payments } from "@/db/schema";
+import { artisans, bookings, payments } from "@/db/schema";
 import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
@@ -32,15 +32,42 @@ export async function GET(req: NextRequest) {
     if (!authGuard.ok) return authGuard.response;
 
     const caller = authGuard.auth.user;
-    const isAdmin = normalizeUserRole(caller.role) === "admin";
+    const callerRole = normalizeUserRole(caller.role);
 
-    const rows = isAdmin
-      ? await db.select().from(payments).orderBy(desc(payments.createdAt))
-      : await db
-          .select()
-          .from(payments)
-          .where(eq(payments.clientEmail, caller.email.toLowerCase()))
-          .orderBy(desc(payments.createdAt));
+    if (callerRole === "admin") {
+      const rows = await db
+        .select()
+        .from(payments)
+        .orderBy(desc(payments.createdAt));
+      return NextResponse.json({ data: rows });
+    }
+
+    if (callerRole === "artisan") {
+      const [artisanProfile] = await db
+        .select({ id: artisans.id })
+        .from(artisans)
+        .where(
+          or(eq(artisans.userId, caller.id), eq(artisans.email, caller.email))
+        )
+        .limit(1);
+
+      if (!artisanProfile) {
+        return NextResponse.json({ data: [] });
+      }
+
+      const rows = await db
+        .select()
+        .from(payments)
+        .where(eq(payments.artisanId, artisanProfile.id))
+        .orderBy(desc(payments.createdAt));
+      return NextResponse.json({ data: rows });
+    }
+
+    const rows = await db
+      .select()
+      .from(payments)
+      .where(eq(payments.clientEmail, caller.email.toLowerCase()))
+      .orderBy(desc(payments.createdAt));
 
     return NextResponse.json({ data: rows });
   } catch (error) {
