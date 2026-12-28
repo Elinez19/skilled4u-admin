@@ -15,7 +15,7 @@ export interface CtaButtonProps {
    * - "primary": Big Glossy Electric Blue with pure white text
    * - "secondary": Big Glossy Porcelain White with vibrant electric blue text
    */
-  variant?: CtaVariant;
+  variant?: CtaVariant | "danger" | "warning";
   size?: "xs" | "sm" | "lg" | "md";
   leadingIcon?: CtaIconType;
   trailingArrow?: boolean;
@@ -72,6 +72,8 @@ export function CtaButton({
   disabled = false,
 }: CtaButtonProps) {
   const isPrimary = variant === "primary";
+  const isDanger = variant === "danger";
+  const isWarning = variant === "warning";
 
   const content = (
     <>
@@ -80,15 +82,17 @@ export function CtaButton({
         aria-hidden="true"
         className={cn(
           "pointer-events-none absolute inset-0 -translate-x-[130%] transition-transform duration-700 ease-out group-hover:translate-x-[130%]",
-          isPrimary
+          isPrimary || isDanger || isWarning
             ? "bg-[image:var(--gloss-sheen-white)]"
             : "bg-[image:var(--gloss-sheen-blue)]"
         )}
       />
 
-      {leadingIcon === "apple" && <AppleStoreIcon />}
-      {leadingIcon === "play" && <PlayStoreIcon />}
-      {leadingIcon === "sparkle" && <Sparkles className="h-5 w-5 shrink-0" />}
+      {leadingIcon === "apple" && <AppleStoreIcon className="relative z-10" />}
+      {leadingIcon === "play" && <PlayStoreIcon className="relative z-10" />}
+      {leadingIcon === "sparkle" && (
+        <Sparkles className="relative z-10 h-5 w-5 shrink-0" />
+      )}
 
       <span
         className={cn(
@@ -121,13 +125,17 @@ export function CtaButton({
         : size === "sm"
           ? "h-9 px-4 text-xs gap-2 rounded-xl"
           : "h-8 px-3 text-xs gap-1.5 rounded-xl",
-    isCompact
-      ? isPrimary
-        ? "bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 text-ink-on-blue border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)] hover:from-brand-400 hover:to-brand-600 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(14,70,245,0.34)]"
-        : "bg-gradient-to-b from-white to-brand-50/80 text-brand-700 border border-brand-200 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_1px_3px_rgba(5,17,61,0.08)] hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_3px_8px_rgba(14,70,245,0.14)]"
-      : isPrimary
-        ? "cta-surface-primary"
-        : "cta-surface-secondary",
+    isDanger
+      ? "bg-gradient-to-b from-red-500 via-red-600 to-red-700 text-white border border-red-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_8px_rgba(220,38,38,0.32)] hover:from-red-400 hover:to-red-600 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(220,38,38,0.4)]"
+      : isWarning
+        ? "bg-gradient-to-b from-amber-400 via-amber-500 to-amber-600 text-brand-950 border border-amber-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2px_8px_rgba(217,119,6,0.28)] hover:from-amber-300 hover:to-amber-500"
+        : isCompact
+          ? isPrimary
+            ? "bg-gradient-to-b from-brand-500 via-brand-600 to-brand-700 text-ink-on-blue border border-brand-500/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_6px_rgba(14,70,245,0.28)] hover:from-brand-400 hover:to-brand-600 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_4px_12px_rgba(14,70,245,0.34)]"
+            : "bg-gradient-to-b from-white to-brand-50/80 text-brand-700 border border-brand-200 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_1px_3px_rgba(5,17,61,0.08)] hover:border-brand-400 hover:bg-brand-50 hover:text-brand-900 hover:shadow-[inset_0_1px_0_rgba(255,255,255,1),0_3px_8px_rgba(14,70,245,0.14)]"
+          : isPrimary
+            ? "cta-surface-primary"
+            : "cta-surface-secondary",
     className
   );
 

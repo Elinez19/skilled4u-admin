@@ -113,9 +113,9 @@ export function AdminAlertsPopover({
           void fetchNotifications();
         }}
         aria-label="View live operations alerts"
-        className="relative grid h-8 w-8 place-items-center rounded-pill border-2 border-brand-100 bg-surface-porcelain text-brand-700 shadow-gloss-card transition-transform hover:scale-105 cursor-pointer"
+        className="relative grid h-9 w-9 place-items-center rounded-pill border-2 border-brand-100 bg-surface-porcelain text-brand-700 shadow-gloss-card transition-transform hover:scale-105 cursor-pointer"
       >
-        <Bell className="h-3.5 w-3.5" />
+        <Bell className="h-4 w-4" />
         {unreadCount > 0 ? (
           <span
             className="absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 px-0.5 place-items-center rounded-pill bg-brand-600 font-display text-[9px] font-extrabold text-ink-on-blue"
@@ -133,7 +133,7 @@ export function AdminAlertsPopover({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: motionTokens.duration.fast }}
-            className="surface-gloss-card absolute right-0 top-full mt-2 w-72 sm:w-80 p-3 z-50 border-2 border-brand-200 space-y-2"
+            className="surface-gloss-card absolute right-0 top-full mt-2 w-[min(20rem,calc(100vw-2rem))] p-3 z-50 border-2 border-brand-200 space-y-2"
           >
             <div className="flex items-center justify-between border-b border-brand-100 pb-1.5">
               <span className="font-display text-xs font-extrabold text-brand-950">

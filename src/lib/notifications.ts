@@ -352,3 +352,168 @@ export async function notifyArtisanOfKycDecision(params: {
     console.error("Failed to send artisan KYC status email:", err);
   }
 }
+
+/**
+ * Notifies an artisan (in-app DB notification + Expo Push) when a customer submits a verified review.
+ */
+export async function notifyArtisanOfNewReview(params: {
+  artisanUserId: string | null | undefined;
+  artisanId: string;
+  reviewId: string;
+  clientName: string;
+  serviceTitle: string;
+  rating: number;
+  comment: string;
+}) {
+  if (!params.artisanUserId) return;
+
+  const stars = `${params.rating}★`;
+  const title = `New ${stars} Review from ${params.clientName}`;
+  const snippet = params.comment.trim()
+    ? ` "${params.comment.trim().slice(0, 90)}${params.comment.trim().length > 90 ? "…" : ""}"`
+    : "";
+  const body = `Rated your ${params.serviceTitle} job ${stars}.${snippet}`;
+
+  try {
+    await createNotification({
+      recipientUserId: params.artisanUserId,
+      recipientRole: "artisan",
+      type: "new_review",
+      title,
+      body,
+      data: {
+        reviewId: params.reviewId,
+        artisanId: params.artisanId,
+        rating: params.rating,
+        route: "/reviews",
+      },
+    });
+  } catch (err) {
+    console.error("Failed to create artisan review notification:", err);
+  }
+
+  await sendExpoPushToUser({
+    userId: params.artisanUserId,
+    title,
+    body,
+    data: {
+      type: "new_review",
+      reviewId: params.reviewId,
+      route: "/reviews",
+    },
+  });
+}
+
+/**
+ * Notifies a customer (in-app DB notification + Expo Push) when an artisan replies to their review.
+ */
+export async function notifyClientOfReviewReply(params: {
+  clientUserId: string | null | undefined;
+  reviewId: string;
+  artisanName: string;
+  serviceTitle: string;
+  reply: string;
+}) {
+  if (!params.clientUserId) return;
+
+  const title = `${params.artisanName} replied to your review`;
+  const body = `"${params.reply.trim().slice(0, 110)}${params.reply.trim().length > 110 ? "…" : ""}"`;
+
+  try {
+    await createNotification({
+      recipientUserId: params.clientUserId,
+      recipientRole: "client",
+      type: "review_reply",
+      title,
+      body,
+      data: {
+        reviewId: params.reviewId,
+        serviceTitle: params.serviceTitle,
+        route: "/reviews",
+      },
+    });
+  } catch (err) {
+    console.error("Failed to create client review reply notification:", err);
+  }
+
+  await sendExpoPushToUser({
+    userId: params.clientUserId,
+    title,
+    body,
+    data: {
+      type: "review_reply",
+      reviewId: params.reviewId,
+      route: "/reviews",
+    },
+  });
+}
+
+/**
+ * Notifies chat recipients (in-app notification + Expo Push for mobile users)
+ * whenever a new real-time chat message is sent.
+ */
+export async function notifyChatMessageRecipients(params: {
+  conversationId: string;
+  conversationTitle: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: "client" | "artisan" | "admin" | "system";
+  messagePreview: string;
+  recipients: Array<{
+    userId: string;
+    role: "client" | "artisan" | "admin";
+  }>;
+}) {
+  const uniqueRecipients = params.recipients.filter(
+    (r) => r.userId && r.userId !== params.senderUserId
+  );
+  if (uniqueRecipients.length === 0) return;
+
+  const snippet = params.messagePreview.trim().slice(0, 110);
+  const title =
+    params.senderRole === "admin"
+      ? `Skilled4U Support · ${params.senderName}`
+      : `New message from ${params.senderName}`;
+  const body = snippet || "Sent an attachment";
+
+  await Promise.allSettled(
+    uniqueRecipients.map(async (recipient) => {
+      const route =
+        recipient.role === "admin"
+          ? `/admin/chat?conversationId=${encodeURIComponent(params.conversationId)}`
+          : `/chat/${encodeURIComponent(params.conversationId)}`;
+
+      try {
+        await createNotification({
+          recipientUserId: recipient.userId,
+          recipientRole: recipient.role,
+          type: "chat_message",
+          title,
+          body,
+          data: {
+            conversationId: params.conversationId,
+            conversationTitle: params.conversationTitle,
+            senderName: params.senderName,
+            senderRole: params.senderRole,
+            route,
+          },
+        });
+      } catch (err) {
+        console.error("Failed to create chat notification:", err);
+      }
+
+      if (recipient.role !== "admin") {
+        await sendExpoPushToUser({
+          userId: recipient.userId,
+          title,
+          body,
+          data: {
+            type: "chat_message",
+            conversationId: params.conversationId,
+            route,
+          },
+        });
+      }
+    })
+  );
+}

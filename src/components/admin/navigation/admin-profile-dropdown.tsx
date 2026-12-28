@@ -51,15 +51,15 @@ export function AdminProfileDropdown({
         aria-expanded={profileOpen}
         aria-haspopup="menu"
         className={cn(
-          "group relative flex items-center gap-2 rounded-pill border-2 transition-all cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
+          "group relative flex h-9 items-center gap-2 rounded-pill border-2 transition-all cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-accent-sky",
           profileOpen
             ? "border-brand-500 bg-brand-50/90 shadow-gloss-card-hover"
             : "border-brand-100 bg-surface-porcelain/90 hover:border-brand-300 hover:bg-surface-porcelain shadow-gloss-card",
-          "p-1 sm:pr-2.5"
+          "px-1 sm:pr-2.5"
         )}
       >
         {/* Avatar Badge with Offset Crescents and Online Status */}
-        <div className="relative isolate grid h-8 w-8 shrink-0 place-items-center rounded-pill">
+        <div className="relative isolate grid h-7 w-7 shrink-0 place-items-center rounded-pill">
           <span
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 -z-10 translate-x-[-1.5px] translate-y-[1.5px] rounded-pill bg-accent-gold"
@@ -124,7 +124,7 @@ export function AdminProfileDropdown({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ duration: motionTokens.duration.fast }}
-            className="surface-gloss-card absolute right-0 top-full mt-2 w-80 sm:w-84 p-3.5 z-50 rounded-2xl border-2 border-brand-200 shadow-gloss-float space-y-3"
+            className="surface-gloss-card absolute right-0 top-full mt-2 w-[min(21rem,calc(100vw-2rem))] p-3.5 z-50 rounded-2xl border-2 border-brand-200 shadow-gloss-float space-y-3"
           >
             {/* Top Specular Gloss Sheen */}
             <div

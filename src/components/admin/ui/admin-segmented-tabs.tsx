@@ -37,7 +37,7 @@ export function AdminSegmentedTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-2xl border border-brand-200/90 bg-gradient-to-b from-white to-surface-pearl p-1 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_2px_8px_rgba(5,17,61,0.07)]",
+        "inline-flex min-h-10 flex-wrap items-center gap-1 rounded-2xl border border-brand-200/90 bg-gradient-to-b from-white to-surface-pearl p-[3px] shadow-[inset_0_1px_0_rgba(255,255,255,1),0_2px_8px_rgba(5,17,61,0.07)]",
         className
       )}
     >

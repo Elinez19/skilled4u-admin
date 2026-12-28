@@ -6,7 +6,7 @@ import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
 import { isArtisanVerified } from "@/lib/kyc-lifecycle";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
-import { artisans, bookings, payments, user as userTable } from "@/db/schema";
+import { artisans, bookings, payments, reviews, user as userTable } from "@/db/schema";
 
 const BOOKING_STATUSES = [
   "pending",
@@ -75,6 +75,44 @@ const ARTISAN_ALLOWED_STATUSES = new Set([
   "cancelled",
 ]);
 
+async function attachBookingReviewStatus(
+  rows: (typeof bookings.$inferSelect)[]
+) {
+  if (rows.length === 0) return [];
+  const bookingIds = rows.map((r) => r.id);
+  const reviewRows = await db
+    .select({
+      id: reviews.id,
+      bookingId: reviews.bookingId,
+      rating: reviews.rating,
+    })
+    .from(reviews)
+    .where(inArray(reviews.bookingId, bookingIds));
+
+  const reviewByBookingId = new Map<
+    string,
+    { id: string; rating: number }
+  >();
+  for (const rev of reviewRows) {
+    if (rev.bookingId) {
+      reviewByBookingId.set(rev.bookingId, {
+        id: rev.id,
+        rating: rev.rating,
+      });
+    }
+  }
+
+  return rows.map((row) => {
+    const rev = reviewByBookingId.get(row.id);
+    return {
+      ...row,
+      hasReview: Boolean(rev),
+      reviewId: rev?.id ?? null,
+      reviewRating: rev?.rating ?? null,
+    };
+  });
+}
+
 export async function GET(req: NextRequest) {
   try {
     await connection();
@@ -94,7 +132,7 @@ export async function GET(req: NextRequest) {
         .select()
         .from(bookings)
         .orderBy(desc(bookings.createdAt));
-      return NextResponse.json({ data: rows });
+      return NextResponse.json({ data: await attachBookingReviewStatus(rows) });
     }
 
     if (role === "artisan") {
@@ -115,7 +153,7 @@ export async function GET(req: NextRequest) {
         .from(bookings)
         .where(eq(bookings.artisanId, artisanProfile.id))
         .orderBy(desc(bookings.createdAt));
-      return NextResponse.json({ data: rows });
+      return NextResponse.json({ data: await attachBookingReviewStatus(rows) });
     }
 
     const rows = await db
@@ -129,7 +167,7 @@ export async function GET(req: NextRequest) {
       )
       .orderBy(desc(bookings.createdAt));
 
-    return NextResponse.json({ data: rows });
+    return NextResponse.json({ data: await attachBookingReviewStatus(rows) });
   } catch (error) {
     if (
       (error as { digest?: string })?.digest === "NEXT_PRERENDER_INTERRUPTED"

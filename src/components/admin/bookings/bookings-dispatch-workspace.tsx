@@ -333,7 +333,8 @@ export function BookingsDispatchWorkspace({
                     <CtaButton
                       type="button"
                       variant="secondary"
-                      size="xs"
+                      size="sm"
+                      className="h-10"
                       onClick={() => {
                         setTableOpen(false);
                         clearSelection();

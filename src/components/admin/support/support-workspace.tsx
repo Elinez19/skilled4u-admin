@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
-  CalendarCheck,
   Headset,
+  MessageSquare,
   Plus,
   Scale,
   Star,
@@ -645,14 +645,14 @@ export function SupportWorkspace({
             setEditingTicket(null);
             setTicketModalOpen(true);
           },
-          variant: "primary",
+          variant: "secondary",
           icon: <Plus className="h-4 w-4" />,
         }}
         secondaryCta={{
-          label: "Go to Bookings",
-          href: "/admin/bookings",
+          label: "Open Live Chat",
+          href: "/admin/chat",
           variant: "secondary",
-          icon: <CalendarCheck className="h-4 w-4" />,
+          icon: <MessageSquare className="h-4 w-4" />,
           trailingArrow: true,
         }}
       />
@@ -780,7 +780,8 @@ export function SupportWorkspace({
                     <CtaButton
                       type="button"
                       variant="secondary"
-                      size="xs"
+                      size="sm"
+                      className="h-10"
                       onClick={() => {
                         setActiveView(null);
                         clearSelection();
@@ -1009,13 +1010,49 @@ export function SupportWorkspace({
           }
           status={detailTarget.record.status}
           footer={
-            <CtaButton
-              variant="secondary"
-              size="xs"
-              onClick={() => setDetailTarget(null)}
-            >
-              Close
-            </CtaButton>
+            <div className="flex flex-wrap items-center gap-2">
+              {detailTarget.kind === "ticket" ? (
+                <CtaButton
+                  variant="primary"
+                  size="xs"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch("/api/v1/chat/conversations", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          type: "support",
+                          supportTicketId: detailTarget.record.id,
+                        }),
+                      });
+                      const json = (await res.json()) as {
+                        data?: { id?: string };
+                      };
+                      setDetailTarget(null);
+                      if (json.data?.id) {
+                        router.push(
+                          `/admin/chat?conversationId=${encodeURIComponent(json.data.id)}`
+                        );
+                      } else {
+                        router.push("/admin/chat");
+                      }
+                    } catch {
+                      router.push("/admin/chat");
+                    }
+                  }}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>Open Live Chat</span>
+                </CtaButton>
+              ) : null}
+              <CtaButton
+                variant="secondary"
+                size="xs"
+                onClick={() => setDetailTarget(null)}
+              >
+                Close
+              </CtaButton>
+            </div>
           }
         >
           {detailTarget.kind === "ticket" && (
@@ -1071,16 +1108,90 @@ export function SupportWorkspace({
                   { label: "Artisan", value: detailTarget.record.artisanName },
                   { label: "Service", value: detailTarget.record.serviceTitle },
                   { label: "Rating", value: `${detailTarget.record.rating}.0 / 5.0` },
+                  ...(detailTarget.record.wouldHireAgain
+                    ? [
+                        {
+                          label: "Would Hire Again",
+                          value: detailTarget.record.wouldHireAgain,
+                        },
+                      ]
+                    : []),
+                  ...(detailTarget.record.tipAmount &&
+                  detailTarget.record.tipAmount > 0
+                    ? [
+                        {
+                          label: "Tip Included",
+                          value: formatCurrency(detailTarget.record.tipAmount),
+                        },
+                      ]
+                    : []),
                 ]}
               />
+
+              {detailTarget.record.tags && detailTarget.record.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {detailTarget.record.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center rounded-full border border-brand-100 bg-surface-porcelain px-2.5 py-0.5 text-[11px] font-semibold text-brand-700"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="rounded-2xl border border-brand-100 bg-white/90 p-3.5">
                 <span className="block font-display text-[10px] font-extrabold uppercase tracking-wider text-ink-muted">
                   Comment
                 </span>
                 <p className="mt-1 text-xs font-medium text-ink-primary leading-relaxed">
-                  &ldquo;{detailTarget.record.comment}&rdquo;
+                  {detailTarget.record.comment
+                    ? `“${detailTarget.record.comment}”`
+                    : "No written comment provided."}
                 </p>
               </div>
+
+              {detailTarget.record.images &&
+                detailTarget.record.images.length > 0 && (
+                  <div className="rounded-2xl border border-brand-100 bg-white/90 p-3.5">
+                    <span className="block font-display text-[10px] font-extrabold uppercase tracking-wider text-ink-muted mb-2">
+                      Customer Photos ({detailTarget.record.images.length})
+                    </span>
+                    <div className="grid grid-cols-4 gap-2">
+                      {detailTarget.record.images.map((imgUrl, idx) => (
+                        <a
+                          key={`${imgUrl}-${idx}`}
+                          href={imgUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block aspect-square overflow-hidden rounded-xl border border-brand-100 bg-surface-porcelain"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={imgUrl}
+                            alt={`Review photo ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {detailTarget.record.artisanReply && (
+                <div className="rounded-2xl border border-brand-200/70 bg-brand-50/50 p-3.5">
+                  <span className="block font-display text-[10px] font-extrabold uppercase tracking-wider text-brand-700">
+                    Artisan Reply
+                    {detailTarget.record.artisanRepliedAt
+                      ? ` · ${detailTarget.record.artisanRepliedAt}`
+                      : ""}
+                  </span>
+                  <p className="mt-1 text-xs font-medium text-ink-primary leading-relaxed">
+                    {detailTarget.record.artisanReply}
+                  </p>
+                </div>
+              )}
             </>
           )}
         </AdminDetailModal>

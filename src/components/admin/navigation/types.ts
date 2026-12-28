@@ -4,6 +4,7 @@ export type AdminNavIconType =
   | "overview"
   | "bookings"
   | "categories"
+  | "chat"
   | "disputes"
   | "financials"
   | "reviews"

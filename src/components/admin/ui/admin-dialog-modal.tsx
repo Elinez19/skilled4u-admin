@@ -186,7 +186,7 @@ export function AdminDialogModal({
             )}
 
             {/* Modal Footer CTA Bar */}
-            <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
               <CtaButton
                 type="button"
                 variant="secondary"
@@ -200,21 +200,19 @@ export function AdminDialogModal({
               {onConfirm && (
                 <CtaButton
                   type="button"
-                  variant={variant === "danger" ? "secondary" : "primary"}
+                  variant={
+                    variant === "danger"
+                      ? "danger"
+                      : variant === "warning"
+                        ? "warning"
+                        : "primary"
+                  }
                   size="sm"
                   onClick={onConfirm}
                   disabled={confirmDisabled || confirmLoading}
-                  className={cn(
-                    variant === "danger" &&
-                      "bg-accent-error text-white hover:bg-accent-error/90 border-transparent shadow-gloss-card",
-                    variant === "warning" &&
-                      "bg-accent-warm text-brand-950 hover:bg-accent-warm/90 border-accent-warm/60 shadow-gloss-card",
-                    variant === "success" &&
-                      "bg-brand-600 text-white hover:bg-brand-700 border-transparent shadow-gloss-card"
-                  )}
                 >
                   {confirmLoading && (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   )}
                   <span>{confirmLabel}</span>
                 </CtaButton>

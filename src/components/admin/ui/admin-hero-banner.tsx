@@ -113,7 +113,10 @@ export function AdminHeroBanner({
               >
                 {primaryCta && (
                   <CtaButton
-                    variant={primaryCta.variant ?? "primary"}
+                    variant={
+                      primaryCta.variant ??
+                      (tone === "blue" ? "secondary" : "primary")
+                    }
                     size="sm"
                     href={primaryCta.href}
                     onClick={primaryCta.onClick}
@@ -130,6 +133,12 @@ export function AdminHeroBanner({
                     href={secondaryCta.href}
                     onClick={secondaryCta.onClick}
                     trailingArrow={secondaryCta.trailingArrow}
+                    className={
+                      tone === "blue" &&
+                      (secondaryCta.variant ?? "secondary") === "secondary"
+                        ? "bg-none bg-white/14 text-ink-on-blue border-white/35 shadow-none hover:bg-white/24 hover:text-ink-on-blue hover:border-white/55"
+                        : undefined
+                    }
                   >
                     {secondaryCta.icon}
                     <span>{secondaryCta.label}</span>

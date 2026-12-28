@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import { asc, desc } from "drizzle-orm";
 import type { DisputeItem, DisputeStatus } from "@/components/admin/disputes/types";
-import type {
-  ReviewModerationStatus,
-  ReviewRecord,
-} from "@/components/admin/reviews/types";
+import type { ReviewRecord } from "@/components/admin/reviews/types";
+import { serializeReviewRow } from "@/lib/reviews";
 import type {
   RequesterRole,
   SupportTicket,
@@ -138,27 +136,12 @@ async function SupportLoader({
     };
   });
 
-  const dbReviews: ReviewRecord[] = reviewRows.map((r) => {
-    const status: ReviewModerationStatus =
-      r.status === "verified" ||
-      r.status === "pending" ||
-      r.status === "rejected"
-        ? r.status
-        : r.isVerified
-          ? "verified"
-          : "pending";
-
-    return {
-      id: r.id,
-      clientName: r.clientName,
-      artisanName: artisanNameById.get(r.artisanId) || "Skilled4U Artisan",
-      serviceTitle: r.serviceTitle,
-      rating: r.rating,
-      comment: r.comment,
-      status,
-      createdAt: formatDate(r.createdAt),
-    };
-  });
+  const dbReviews: ReviewRecord[] = reviewRows.map((r) =>
+    serializeReviewRow(
+      r,
+      artisanNameById.get(r.artisanId) || "Skilled4U Artisan"
+    )
+  );
 
   const citySet = new Set<string>();
   for (const u of userRows) if (u.city?.trim()) citySet.add(u.city.trim());

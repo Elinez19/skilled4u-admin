@@ -95,8 +95,8 @@ export function AdminHubCard({
         </div>
       </div>
 
-      <div className="mt-4 pt-3.5 border-t border-surface-frost space-y-2">
-        <div className="flex items-center gap-2">
+      <div className="mt-auto pt-4 space-y-2">
+        <div className="border-t border-surface-frost pt-3.5 flex items-center gap-2">
           <button
             type="button"
             onClick={onView}

@@ -34,10 +34,13 @@ export async function GET(
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
     }
 
-    const isPublicPortfolio =
-      doc.documentType === "portfolio" || doc.documentType === "avatar";
+    const isPublicMedia =
+      doc.documentType === "portfolio" ||
+      doc.documentType === "avatar" ||
+      doc.documentType === "review_photo" ||
+      doc.documentType === "chat_attachment";
 
-    if (!isPublicPortfolio) {
+    if (!isPublicMedia) {
       const guard = await requireAuth(req);
       if (!guard.ok) return guard.response;
 
@@ -63,7 +66,7 @@ export async function GET(
       headers: {
         "Content-Type": doc.mimeType,
         "Content-Length": String(buffer.length),
-        "Cache-Control": isPublicPortfolio
+        "Cache-Control": isPublicMedia
           ? "public, max-age=86400"
           : "private, no-store, max-age=0",
         "X-Content-Type-Options": "nosniff",

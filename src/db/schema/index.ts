@@ -3,6 +3,7 @@ export * from "./audit";
 export * from "./auth";
 export * from "./bookings";
 export * from "./categories";
+export * from "./chat";
 export * from "./emails";
 export * from "./kyc-history";
 export * from "./notifications";

@@ -149,7 +149,7 @@ export function AdminFormModal({
                 {children}
               </div>
 
-              <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-surface-frost bg-surface-mist/60 px-5 py-3">
                 <CtaButton
                   type="button"
                   variant="secondary"

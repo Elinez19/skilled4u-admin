@@ -21,7 +21,8 @@
     "auth:verify": "tsx src/db/verify-auth.ts",
     "auth:verify-reset": "tsx src/db/verify-forgot-reset-password.ts",
     "users:verify": "tsx src/db/verify-user-management.ts",
-    "fixes:verify": "tsx src/db/verify-fixes.ts"
+    "fixes:verify": "tsx src/db/verify-fixes.ts",
+    "reviews:verify": "tsx src/db/verify-reviews.ts"
   },
   "dependencies": {
     "@arcjet/next": "^1.15.0",

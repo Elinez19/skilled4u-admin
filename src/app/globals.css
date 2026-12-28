@@ -30,6 +30,7 @@
   --accent-sky: #5ce1ff;
   --accent-gold: #ffb800;
   --accent-success: #00c47e;
+  --accent-error: #dc2626;
   --accent-warm: #8d5538;
   --accent-warm-dark: #6e3d23;
   --accent-warm-deep: #4e2916;
@@ -124,6 +125,9 @@
   --shadow-gloss-float: inset 0 2px 0 rgba(255, 255, 255, 0.95),
     0 32px 68px -16px rgba(5, 17, 61, 0.38),
     0 10px 24px -6px rgba(5, 17, 61, 0.22);
+  --shadow-gloss-elevated: inset 0 2px 0 rgba(255, 255, 255, 0.96),
+    0 28px 60px -14px rgba(5, 17, 61, 0.34),
+    0 8px 20px -4px rgba(14, 70, 245, 0.16);
   --shadow-gloss-slab: inset 0 2px 0 rgba(255, 255, 255, 0.32),
     0 28px 64px -18px rgba(5, 17, 61, 0.35);
 }
@@ -154,6 +158,7 @@
   --color-accent-sky: var(--accent-sky);
   --color-accent-gold: var(--accent-gold);
   --color-accent-success: var(--accent-success);
+  --color-accent-error: var(--accent-error);
   --color-accent-warm: var(--accent-warm);
   --color-accent-warm-dark: var(--accent-warm-dark);
   --color-accent-warm-deep: var(--accent-warm-deep);
@@ -175,6 +180,7 @@
   --shadow-gloss-card: var(--shadow-gloss-card);
   --shadow-gloss-card-hover: var(--shadow-gloss-card-hover);
   --shadow-gloss-float: var(--shadow-gloss-float);
+  --shadow-gloss-elevated: var(--shadow-gloss-elevated);
   --shadow-gloss-slab: var(--shadow-gloss-slab);
 
   /* Skilled4U Font Tokens */
@@ -206,6 +212,11 @@ body {
 }
 
 .surface-slab-pearl {
+  background: var(--gloss-slab-pearl);
+  color: var(--ink-primary);
+}
+
+.surface-viewport-gloss-pearl {
   background: var(--gloss-slab-pearl);
   color: var(--ink-primary);
 }

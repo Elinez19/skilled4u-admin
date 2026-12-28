@@ -527,7 +527,8 @@ export function ArtisansKycWorkspace({
                     <CtaButton
                       type="button"
                       variant="secondary"
-                      size="xs"
+                      size="sm"
+                      className="h-10"
                       onClick={() => {
                         setActiveView(null);
                         clearSelection();

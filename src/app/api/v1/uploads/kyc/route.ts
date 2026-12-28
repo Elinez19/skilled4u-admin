@@ -13,6 +13,8 @@ const uploadKycSchema = z.object({
     "trade_certificate",
     "portfolio",
     "avatar",
+    "review_photo",
+    "chat_attachment",
   ]),
   dataUri: z.string().min(30, "Image data is required"),
   captureSource: z.enum(["camera", "gallery"]).optional(),

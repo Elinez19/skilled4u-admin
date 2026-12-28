@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowUp } from "lucide-react";
 import { OffsetRing } from "@/components/brand/offset-ring";
@@ -37,8 +38,13 @@ export function ScrollToTopButton({
   threshold = 320,
   className = "",
 }: ScrollToTopButtonProps) {
+  const pathname = usePathname();
   const visible = useIsScrolledPast(threshold);
   const prefersReducedMotion = useReducedMotion();
+
+  if (pathname?.startsWith("/admin")) {
+    return null;
+  }
 
   const scrollToTop = () => {
     window.scrollTo({

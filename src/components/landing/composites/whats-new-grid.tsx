@@ -40,21 +40,21 @@ export function WhatsNewVisual({
         <div className="relative z-10 flex w-full max-w-xs items-center justify-between px-2 -mt-6">
           {/* Top-Left Large Tilted Coin */}
           <div className="grid h-20 w-20 -rotate-12 place-items-center rounded-full border-4 border-surface-porcelain/80 bg-accent-gold shadow-gloss-float ring-4 ring-accent-warm">
-            <div className="grid h-14 w-14 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-3xl font-extrabold text-accent-warmDeep">
+            <div className="grid h-14 w-14 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-3xl font-extrabold text-accent-warm-deep">
               ₦
             </div>
           </div>
 
           {/* Center Coin Behind Banner */}
           <div className="grid h-22 w-22 translate-y-3 place-items-center rounded-full border-4 border-surface-porcelain/90 bg-accent-gold shadow-gloss-float ring-4 ring-accent-warm">
-            <div className="grid h-16 w-16 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-3xl font-extrabold text-accent-warmDeep">
+            <div className="grid h-16 w-16 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-3xl font-extrabold text-accent-warm-deep">
               ₦
             </div>
           </div>
 
           {/* Right Tilted Coin */}
           <div className="grid h-18 w-18 rotate-12 translate-y-1 place-items-center rounded-full border-4 border-surface-porcelain/80 bg-accent-gold shadow-gloss-float ring-4 ring-accent-warm">
-            <div className="grid h-12 w-12 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-2xl font-extrabold text-accent-warmDeep">
+            <div className="grid h-12 w-12 place-items-center rounded-full border-2 border-accent-warm bg-accent-gold font-display text-2xl font-extrabold text-accent-warm-deep">
               ₦
             </div>
           </div>
@@ -506,12 +506,13 @@ function AudienceCard({ item }: { item: AudienceItem }) {
           </p>
         </div>
 
-        <div className="mt-8 flex justify-end">
+        <div className="mt-8">
           <CtaButton
             variant={item.ctaVariant}
             size="md"
             href={item.ctaHref}
             trailingArrow
+            className="w-full"
           >
             {item.ctaLabel}
           </CtaButton>

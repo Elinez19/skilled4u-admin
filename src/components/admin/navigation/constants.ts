@@ -47,6 +47,13 @@ export const ADMIN_NAV_ITEMS: ReadonlyArray<AdminNavItem> = [
     group: "core",
   },
   {
+    label: "Live Chat",
+    subtitle: "Real-time client & artisan messaging",
+    href: "/admin/chat",
+    icon: "chat",
+    group: "operations",
+  },
+  {
     label: "Support",
     subtitle: "Helpdesk, Disputes & Reviews",
     href: "/admin/support",
@@ -132,6 +139,9 @@ export function isAdminLinkActive(
       pathname.startsWith("/admin/user-management") ||
       pathname.startsWith("/admin/artisans")
     );
+  }
+  if (href === "/admin/chat") {
+    return pathname.startsWith("/admin/chat");
   }
   if (href === "/admin/support") {
     return (

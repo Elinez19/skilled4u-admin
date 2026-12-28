@@ -5,6 +5,7 @@ import {
   Headset,
   Layers,
   LayoutDashboard,
+  MessageSquare,
   Scale,
   Settings,
   Star,
@@ -28,6 +29,8 @@ export function NavIcon({
       return <CalendarCheck className={iconClass} />;
     case "categories":
       return <Layers className={iconClass} />;
+    case "chat":
+      return <MessageSquare className={iconClass} />;
     case "disputes":
       return <Scale className={iconClass} />;
     case "financials":

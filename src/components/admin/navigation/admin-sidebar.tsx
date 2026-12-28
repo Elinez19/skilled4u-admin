@@ -30,6 +30,36 @@ export function AdminSidebar({
   adminName,
   adminRoleTitle,
 }: AdminSidebarProps) {
+  const [unreadChatCount, setUnreadChatCount] = React.useState(0);
+
+  React.useEffect(() => {
+    let active = true;
+    const fetchUnread = async () => {
+      try {
+        const res = await fetch("/api/v1/chat/conversations?limit=30", {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { totalUnreadCount?: number };
+        if (active && typeof json.totalUnreadCount === "number") {
+          setUnreadChatCount(json.totalUnreadCount);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void fetchUnread();
+    const interval = window.setInterval(() => {
+      void fetchUnread();
+    }, 20_000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [pathname]);
+
   return (
     <div className="surface-sidebar-gloss-white no-scrollbar relative flex h-full w-full flex-col justify-between overflow-y-auto border-r-2 border-brand-100 px-3.5 py-3.5 text-ink-primary">
       {/* Top Specular Gloss Sheen */}
@@ -111,7 +141,7 @@ export function AdminSidebar({
                           <NavIcon type={item.icon} className="h-3.5 w-3.5" />
                         </span>
 
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 flex items-center justify-between gap-1.5">
                           <p
                             className={cn(
                               "truncate font-display text-xs font-extrabold leading-tight",
@@ -122,6 +152,18 @@ export function AdminSidebar({
                           >
                             {item.label}
                           </p>
+                          {item.href === "/admin/chat" && unreadChatCount > 0 ? (
+                            <span
+                              className={cn(
+                                "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 font-display text-[10px] font-extrabold",
+                                active
+                                  ? "bg-white text-brand-700"
+                                  : "bg-brand-600 text-white"
+                              )}
+                            >
+                              {unreadChatCount > 99 ? "99+" : unreadChatCount}
+                            </span>
+                          ) : null}
                         </div>
 
                         <ChevronRight

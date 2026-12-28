@@ -6,6 +6,7 @@ import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { CtaButton } from "@/components/landing/ui/cta-button";
 import { landingContent } from "@/content/landing";
+import { getAndroidAppUrl, getIosAppUrl } from "@/lib/app-links";
 import { motionTokens } from "@/lib/motion";
 
 export interface NavigationLinkItem {
@@ -125,7 +126,7 @@ export function MobileNavigationMenu({
                 variant="secondary"
                 size="lg"
                 leadingIcon="apple"
-                href="/#download"
+                href={getIosAppUrl("/#download")}
                 onClick={onClose}
                 className="w-full"
               >
@@ -135,7 +136,7 @@ export function MobileNavigationMenu({
                 variant="primary"
                 size="lg"
                 leadingIcon="play"
-                href="/#download"
+                href={getAndroidAppUrl("/#download")}
                 onClick={onClose}
                 className="w-full"
               >

@@ -19,7 +19,9 @@ export type KycDocumentCategory =
   | "proof_of_address"
   | "trade_certificate"
   | "portfolio"
-  | "avatar";
+  | "avatar"
+  | "review_photo"
+  | "chat_attachment";
 
 export interface StoredKycDocumentResult {
   id: string;
