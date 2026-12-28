@@ -7,6 +7,7 @@ import {
   requireAdmin,
 } from "@/lib/auth-guard";
 import { prepareNinStorage } from "@/lib/kyc-crypto";
+import { normalizePhoneE164 } from "@/lib/kyc-lifecycle";
 import { protectRegistration } from "@/lib/arcjet";
 import { registerSchema } from "@/lib/validators/auth";
 import { db } from "@/db";
@@ -72,7 +73,8 @@ export async function POST(req: NextRequest) {
     if (blocked) return blocked;
 
     const resolvedCity = city || "Abuja (Wuse II)";
-    const resolvedPhone = phone || "+234 803 000 0000";
+    const normalizedPhone = normalizePhoneE164(phone);
+    const resolvedPhone = normalizedPhone || "";
     const resolvedPermissions = Array.isArray(body.adminPermissions)
       ? JSON.stringify(body.adminPermissions)
       : typeof body.adminPermissions === "string"
@@ -202,7 +204,7 @@ export async function POST(req: NextRequest) {
         .where(eq(artisans.email, normalizedEmail))
         .limit(1);
 
-      const resolvedTrade = trade || "General Skilled Specialist";
+      const resolvedTrade = trade?.trim() || "";
       const rateNum = Number(hourlyRateNumeric) || 15000;
       const formattedRate = `₦${rateNum.toLocaleString()}`;
       const ninPrepared =
@@ -216,7 +218,7 @@ export async function POST(req: NextRequest) {
           .set({
             userId: createdUserId,
             name: String(name).trim(),
-            phone: resolvedPhone,
+            ...(resolvedPhone ? { phone: resolvedPhone } : {}),
             city: resolvedCity,
             ...(ninPrepared
               ? {
@@ -247,26 +249,26 @@ export async function POST(req: NextRequest) {
             phone: resolvedPhone,
             trade: resolvedTrade,
             categoryId: categoryId || null,
-            serviceKey: resolvedTrade.toLowerCase().split(" ")[0] || "general",
+            serviceKey: resolvedTrade
+              ? resolvedTrade.toLowerCase().split(" ")[0] || "general"
+              : "general",
             profileImage: "/images/landing/audience-artisan.svg",
             hourlyRate: formattedRate,
             hourlyRateNumeric: rateNum,
-            about:
-              body.about ||
-              `Verified ${resolvedTrade} specialist serving ${resolvedCity}.`,
+            about: body.about || "",
             skills:
               Array.isArray(body.skills) && body.skills.length > 0
                 ? body.skills
-                : [resolvedTrade, "Diagnostics & Repair"],
-            portfolioImages: ["/images/landing/audience-artisan.svg"],
+                : [],
+            portfolioImages: [],
             rating: 5.0,
             reviewsCount: 0,
             completedJobs: 0,
             distance: "1.5 km",
             city: resolvedCity,
-            address: address || resolvedCity,
-            isOnline: true,
-            kycStatus: "pending",
+            address: address || "",
+            isOnline: false,
+            kycStatus: "not_submitted",
             ninNumber: ninPrepared ? ninPrepared.ninMasked : null,
             ninEncrypted: ninPrepared ? ninPrepared.ninEncrypted : null,
             ninHash: ninPrepared ? ninPrepared.ninHash : null,

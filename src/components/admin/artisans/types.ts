@@ -12,7 +12,18 @@ export type AdminStatusFilter = "all" | "active" | "suspended";
 
 export type FormUserGroup = "artisan" | "customer" | "admin";
 
-export type ArtisanKycStatus = "verified" | "pending" | "rejected";
+export type ArtisanKycStatus =
+  | "verified"
+  | "pending_review"
+  | "under_review"
+  | "resubmission_required"
+  | "reverification_required"
+  | "permanently_rejected"
+  | "not_submitted"
+  | "draft"
+  | "suspended"
+  | "pending"
+  | "rejected";
 export type CustomerAccountStatus = "active" | "pending" | "suspended";
 export type AdminAccountStatus = "verified" | "active" | "suspended";
 export type AdminScopeOption =
@@ -90,6 +101,8 @@ export interface ArtisanKycReviewValues {
   bankName: string;
   bankAccountNumber: string;
   kycRejectionReason: string;
+  kycRejectedFields: string[];
+  internalNotes?: string;
 }
 
 export interface AdminFormValues {

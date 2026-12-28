@@ -6,20 +6,37 @@ import {
   canAdminReviewKyc,
   normalizeUserRole,
   requireAdmin,
+  resolveAdminScope,
   resolveAuthSession,
 } from "@/lib/auth-guard";
+import { recordAdminAudit } from "@/lib/audit";
 import { decryptNin, maskNin, prepareNinStorage } from "@/lib/kyc-crypto";
+import {
+  evaluateBankNameMatch,
+  getMissingKycRequirements,
+  hasArtisanBankDetails,
+  hasArtisanKycDocs,
+  hasArtisanNin,
+  isArtisanInReviewQueue,
+  isArtisanVerified,
+  resolveCanonicalKycStatus,
+  type CanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
+import {
+  notifyArtisanOfKycDecision,
+  recordKycReviewHistory,
+} from "@/lib/notifications";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
 import {
   artisans,
+  kycReviewHistory,
   session as sessionTable,
   user as userTable,
 } from "@/db/schema";
-import {
-  sendArtisanKycStatusEmail,
-  sendWelcomeOnboardingEmail,
-} from "@/lib/resend";
+import { sendWelcomeOnboardingEmail } from "@/lib/resend";
+
+const CLAIM_LOCK_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function GET(req: NextRequest) {
   try {
@@ -36,21 +53,93 @@ export async function GET(req: NextRequest) {
     );
 
     const { searchParams } = new URL(req.url);
-    const kycStatus = searchParams.get("kycStatus");
+    const kycStatusParam = searchParams.get("kycStatus");
+    const queueOnly = searchParams.get("queue") === "true";
+    const artisanIdParam = searchParams.get("id");
+    const includeHistory = searchParams.get("includeHistory") === "true";
 
-    const rows = kycStatus
+    const rows = artisanIdParam
       ? await db
           .select()
           .from(artisans)
-          .where(eq(artisans.kycStatus, kycStatus))
-          .orderBy(desc(artisans.rating))
+          .where(eq(artisans.id, artisanIdParam))
+          .limit(1)
       : await db.select().from(artisans).orderBy(desc(artisans.rating));
+
+    // Fetch linked users so suspension / banned status is accurately reflected
+    const linkedUserIds = rows
+      .map((r) => r.userId)
+      .filter((id): id is string => Boolean(id));
+    const linkedUsers =
+      linkedUserIds.length > 0
+        ? await db
+            .select()
+            .from(userTable)
+            .where(inArray(userTable.id, linkedUserIds))
+        : [];
+    const userById = new Map(linkedUsers.map((u) => [u.id, u]));
+
+    // Filter rows based on caller privileges:
+    // Non-admin callers ONLY see fully verified, non-suspended artisans!
+    const filteredRows = rows.filter((row) => {
+      const linkedUser = row.userId ? userById.get(row.userId) : undefined;
+      const isSelf = Boolean(
+        authCtx &&
+          (row.userId === authCtx.user.id || row.email === authCtx.user.email)
+      );
+      const canonical = resolveCanonicalKycStatus(row, linkedUser);
+
+      if (!isAdmin && !isSelf) {
+        return canonical === "verified";
+      }
+
+      if (queueOnly) {
+        return isArtisanInReviewQueue(row, linkedUser);
+      }
+
+      if (kycStatusParam && kycStatusParam !== "all") {
+        if (kycStatusParam === "pending") {
+          return isArtisanInReviewQueue(row, linkedUser);
+        }
+        if (kycStatusParam === "rejected") {
+          return (
+            canonical === "resubmission_required" ||
+            canonical === "permanently_rejected"
+          );
+        }
+        return canonical === kycStatusParam;
+      }
+
+      return true;
+    });
+
+    // Optional KYC history lookup for admin review modal
+    const historyByArtisan = new Map<
+      string,
+      (typeof kycReviewHistory.$inferSelect)[]
+    >();
+    if (isAdmin && includeHistory && filteredRows.length > 0) {
+      const ids = filteredRows.map((r) => r.id);
+      const historyRows = await db
+        .select()
+        .from(kycReviewHistory)
+        .where(inArray(kycReviewHistory.artisanId, ids))
+        .orderBy(desc(kycReviewHistory.createdAt));
+
+      for (const h of historyRows) {
+        const list = historyByArtisan.get(h.artisanId) || [];
+        list.push(h);
+        historyByArtisan.set(h.artisanId, list);
+      }
+    }
 
     // SECURITY & GRANULAR RBAC:
     // - Super Admins & KYC Moderators receive in-memory decrypted NIN (`ninNumber`) + `ninMasked` + KYC Selfie/ID URLs
     // - Dispatch Support Admins & the Artisan themselves receive only `ninMasked` ("*******4519")
     // - Public/Customer callers have all KYC & NUBAN fields strictly redacted (`null`)
-    const sanitized = rows.map((row) => {
+    const sanitized = filteredRows.map((row) => {
+      const linkedUser = row.userId ? userById.get(row.userId) : undefined;
+      const canonicalKycStatus = resolveCanonicalKycStatus(row, linkedUser);
       const isSelf = Boolean(
         authCtx &&
           (row.userId === authCtx.user.id || row.email === authCtx.user.email)
@@ -63,10 +152,17 @@ export async function GET(req: NextRequest) {
           row.ninNumber;
         return {
           ...row,
+          kycStatus: canonicalKycStatus,
           ninNumber: plainNin,
           ninMasked: maskNin(plainNin || row.ninNumber),
           ninEncrypted: null,
           ninHash: null,
+          bankNameMatch: evaluateBankNameMatch(row.name, row.bankAccountName)
+            .status,
+          missingRequirements: getMissingKycRequirements(row, linkedUser),
+          ...(includeHistory
+            ? { kycHistory: historyByArtisan.get(row.id) || [] }
+            : {}),
         };
       }
 
@@ -74,27 +170,39 @@ export async function GET(req: NextRequest) {
         const masked = maskNin(row.ninNumber || decryptNin(row.ninEncrypted));
         return {
           ...row,
+          kycStatus: canonicalKycStatus,
           ninNumber: masked,
           ninMasked: masked,
           ninEncrypted: null,
           ninHash: null,
+          ...(includeHistory && isAdmin
+            ? { kycHistory: historyByArtisan.get(row.id) || [] }
+            : {}),
         };
       }
 
       return {
         ...row,
+        kycStatus: canonicalKycStatus,
         ninNumber: null,
         ninMasked: null,
         ninEncrypted: null,
         ninHash: null,
         kycSelfieUrl: null,
         kycIdDocumentUrl: null,
+        kycIdBackUrl: null,
+        kycProofOfAddressUrl: null,
+        guarantorName: null,
+        guarantorPhone: null,
+        guarantorRelationship: null,
         bankAccountNumber: null,
         bankAccountName: null,
       };
     });
 
-    return NextResponse.json({ data: sanitized });
+    return NextResponse.json({
+      data: artisanIdParam ? sanitized[0] || null : sanitized,
+    });
   } catch (error) {
     if (
       (error as { digest?: string })?.digest === "NEXT_PRERENDER_INTERRUPTED"
@@ -154,10 +262,16 @@ export async function POST(req: NextRequest) {
       .replace(/(^-|-$)/g, "");
     const id = `${slug || "art"}-${crypto.randomBytes(4).toString("hex")}`;
     const resolvedEmail = (email || `${slug}@skilled4u.ng`).trim().toLowerCase();
-    const resolvedPhone = phone || "+234 803 000 0000";
+    const resolvedPhone = phone || "";
     const resolvedCity = city || "Abuja";
-    const resolvedKyc = kycStatus || "pending";
-    const hasCustomPassword = typeof password === "string" && password.trim().length >= 8;
+    const resolvedKyc =
+      kycStatus === "verified"
+        ? "verified"
+        : kycStatus === "pending_review" || kycStatus === "pending"
+          ? "pending_review"
+          : "not_submitted";
+    const hasCustomPassword =
+      typeof password === "string" && password.trim().length >= 8;
     const resolvedPassword = hasCustomPassword
       ? password.trim()
       : `Sk4U!${crypto.randomBytes(6).toString("base64url")}`;
@@ -205,7 +319,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Ensure a corresponding `user` AND `account` credential record exist via Better Auth
     let linkedUserId: string | null = null;
     const [existingUser] = await db
       .select()
@@ -219,7 +332,7 @@ export async function POST(req: NextRequest) {
         .update(userTable)
         .set({
           role: "artisan",
-          phone: resolvedPhone,
+          phone: resolvedPhone || existingUser.phone,
           city: resolvedCity,
           onboardingStatus:
             resolvedKyc === "verified" ? "completed" : "pending_kyc",
@@ -270,6 +383,7 @@ export async function POST(req: NextRequest) {
         .where(eq(userTable.id, linkedUserId));
     }
 
+    const now = new Date();
     const [created] = await db
       .insert(artisans)
       .values({
@@ -287,16 +401,19 @@ export async function POST(req: NextRequest) {
         profileImage: "/images/landing/audience-artisan.svg",
         hourlyRate: formattedRate,
         hourlyRateNumeric: rateNum,
-        about: `Verified ${trade} specialist serving ${resolvedCity}.`,
+        about: `Experienced ${trade} specialist serving ${resolvedCity}.`,
         skills: [trade, "Diagnostics & Repair", "Safety Certified"],
         portfolioImages: ["/images/landing/audience-artisan.svg"],
         rating: 5.0,
-        reviewsCount: 1,
-        completedJobs: 1,
+        reviewsCount: 0,
+        completedJobs: 0,
         distance: "1.8 km",
         city: resolvedCity,
         address: resolvedCity,
-        isOnline: typeof isOnline === "boolean" ? isOnline : true,
+        isOnline:
+          resolvedKyc === "verified" && typeof isOnline === "boolean"
+            ? isOnline
+            : false,
         kycStatus: resolvedKyc,
         ninNumber: ninPrepared ? ninPrepared.ninMasked : null,
         ninEncrypted: ninPrepared ? ninPrepared.ninEncrypted : null,
@@ -304,9 +421,16 @@ export async function POST(req: NextRequest) {
         kycSelfieUrl: kycSelfieUrl || null,
         kycIdDocumentUrl: kycIdDocumentUrl || null,
         kycIdType: kycIdType || (ninPrepared ? "nin_slip" : null),
-        bankName: typeof bankName === "string" && bankName.trim() ? bankName.trim() : null,
+        kycReviewedAt: resolvedKyc === "verified" ? now : null,
+        kycReviewedBy:
+          resolvedKyc === "verified" ? adminGuard.auth.user.id : null,
+        bankName:
+          typeof bankName === "string" && bankName.trim()
+            ? bankName.trim()
+            : null,
         bankAccountNumber: cleanBankAccount || null,
         bankAccountName: cleanBankAccount ? String(name).trim() : null,
+        bankVerified: resolvedKyc === "verified" && Boolean(cleanBankAccount),
       })
       .returning();
 
@@ -353,22 +477,31 @@ export async function PATCH(req: NextRequest) {
       bankAccountNumber,
       kycStatus,
       kycRejectionReason,
+      kycRejectedFields,
+      internalNotes,
       note,
       isOnline,
+      claimReview,
+      forceClaim,
+      overrideIncomplete,
     } = body;
 
-    // Granular RBAC: Approving/rejecting KYC or modifying NIN/NUBAN requires `super_admin` or `kyc_moderator`
     const isKycMutation =
       kycStatus !== undefined ||
       ninNumber !== undefined ||
       bankAccountNumber !== undefined ||
-      kycRejectionReason !== undefined;
+      kycRejectionReason !== undefined ||
+      kycRejectedFields !== undefined ||
+      claimReview === true;
 
     const adminGuard = await requireAdmin(
       req,
       isKycMutation ? ["super_admin", "kyc_moderator"] : undefined
     );
     if (!adminGuard.ok) return adminGuard.response;
+
+    const actor = adminGuard.auth.user;
+    const actorScope = resolveAdminScope(actor);
 
     const targetIds: string[] = Array.isArray(ids)
       ? ids.map(String)
@@ -392,16 +525,115 @@ export async function PATCH(req: NextRequest) {
           : inArray(artisans.id, targetIds)
       );
 
+    if (previousRows.length === 0) {
+      return NextResponse.json({ error: "Artisan not found" }, { status: 404 });
+    }
+
+    const now = new Date();
+
+    // Handle Moderator Claim Lock (`claimReview: true`) to prevent concurrent review collisions
+    if (claimReview === true && targetIds.length === 1) {
+      const target = previousRows[0];
+      const claimedFresh =
+        target.kycClaimedBy &&
+        target.kycClaimedBy !== actor.id &&
+        target.kycClaimedAt &&
+        now.getTime() - new Date(target.kycClaimedAt).getTime() <
+          CLAIM_LOCK_TTL_MS;
+
+      if (claimedFresh && !forceClaim) {
+        return NextResponse.json(
+          {
+            error:
+              "Another KYC moderator is actively reviewing this application right now.",
+            code: "KYC_ALREADY_CLAIMED",
+            claimedBy: target.kycClaimedBy,
+          },
+          { status: 409 }
+        );
+      }
+
+      const [claimed] = await db
+        .update(artisans)
+        .set({
+          kycStatus: "under_review",
+          kycClaimedBy: actor.id,
+          kycClaimedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(artisans.id, target.id))
+        .returning();
+
+      await recordKycReviewHistory({
+        artisanId: target.id,
+        attemptNumber: Math.max(1, target.kycSubmissionCount || 1),
+        action: "claimed",
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+      });
+
+      return NextResponse.json({
+        data: { ...claimed, ninEncrypted: null, ninHash: null },
+      });
+    }
+
+    // Normalize requested KYC status
+    let normalizedTargetKyc: CanonicalKycStatus | undefined;
+    if (typeof kycStatus === "string" && kycStatus.trim()) {
+      const raw = kycStatus.trim().toLowerCase();
+      if (raw === "rejected") {
+        normalizedTargetKyc = "resubmission_required";
+      } else if (raw === "pending") {
+        normalizedTargetKyc = "pending_review";
+      } else {
+        normalizedTargetKyc = raw as CanonicalKycStatus;
+      }
+    }
+
+    // Completeness Guard: Prevent accidentally approving an artisan with missing mandatory KYC documents
+    if (normalizedTargetKyc === "verified") {
+      const allowOverride =
+        overrideIncomplete === true && actorScope === "super_admin";
+      if (!allowOverride) {
+        for (const row of previousRows) {
+          const hasNin = hasArtisanNin(row) || Boolean(ninNumber);
+          const hasDocs = hasArtisanKycDocs(row);
+          const hasBank =
+            hasArtisanBankDetails(row) ||
+            Boolean(bankName && bankAccountNumber);
+          if (!hasNin || !hasDocs || !hasBank) {
+            return NextResponse.json(
+              {
+                error: `Cannot approve ${row.name}: mandatory KYC credentials (11-digit NIN, live selfie, government ID, and 10-digit NUBAN bank account) are incomplete.`,
+                code: "INCOMPLETE_KYC_CANNOT_APPROVE",
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+    }
+
+    const sanitizedRejectedFields: string[] = Array.isArray(kycRejectedFields)
+      ? kycRejectedFields
+          .map((item) => String(item).trim())
+          .filter(Boolean)
+      : [];
+
     const updateValues: Partial<typeof artisans.$inferInsert> = {
-      updatedAt: new Date(),
+      updatedAt: now,
     };
 
     if (typeof name === "string" && name.trim()) updateValues.name = name.trim();
     if (typeof email === "string" && email.trim()) {
       updateValues.email = email.trim().toLowerCase();
     }
-    if (typeof phone === "string" && phone.trim()) updateValues.phone = phone.trim();
-    if (typeof trade === "string" && trade.trim()) updateValues.trade = trade.trim();
+    if (typeof phone === "string" && phone.trim()) {
+      updateValues.phone = phone.trim();
+    }
+    if (typeof trade === "string" && trade.trim()) {
+      updateValues.trade = trade.trim();
+    }
     if (typeof categoryId === "string") {
       updateValues.categoryId = categoryId.trim() || null;
     }
@@ -409,7 +641,10 @@ export async function PATCH(req: NextRequest) {
     if (typeof hourlyRate === "string" && hourlyRate.trim()) {
       updateValues.hourlyRate = hourlyRate.trim();
     }
-    if (typeof hourlyRateNumeric === "number" && !Number.isNaN(hourlyRateNumeric)) {
+    if (
+      typeof hourlyRateNumeric === "number" &&
+      !Number.isNaN(hourlyRateNumeric)
+    ) {
       updateValues.hourlyRateNumeric = hourlyRateNumeric;
     }
     if (typeof ninNumber === "string" && ninNumber.trim()) {
@@ -422,21 +657,60 @@ export async function PATCH(req: NextRequest) {
     if (typeof bankAccountNumber === "string") {
       updateValues.bankAccountNumber = bankAccountNumber.trim();
     }
-    if (typeof kycStatus === "string") {
-      updateValues.kycStatus = kycStatus;
-      if (kycStatus === "rejected") {
-        const resolvedReason =
-          (typeof kycRejectionReason === "string" && kycRejectionReason.trim()) ||
-          (typeof note === "string" && note.trim()) ||
-          "Your submitted NIN or ID document could not be verified. Please re-upload a clear live selfie and valid government ID.";
-        updateValues.kycRejectionReason = resolvedReason;
-        updateValues.isOnline = false;
-      } else if (kycStatus === "verified") {
+
+    if (normalizedTargetKyc) {
+      updateValues.kycStatus = normalizedTargetKyc;
+      updateValues.kycClaimedBy = null;
+      updateValues.kycClaimedAt = null;
+
+      if (normalizedTargetKyc === "verified") {
         updateValues.kycRejectionReason = null;
+        updateValues.kycRejectedFields = [];
+        updateValues.kycReviewedAt = now;
+        updateValues.kycReviewedBy = actor.id;
+        updateValues.bankVerified = true;
+      } else if (
+        normalizedTargetKyc === "resubmission_required" ||
+        normalizedTargetKyc === "permanently_rejected" ||
+        normalizedTargetKyc === "reverification_required" ||
+        normalizedTargetKyc === "suspended"
+      ) {
+        const resolvedReason =
+          (typeof kycRejectionReason === "string" &&
+            kycRejectionReason.trim()) ||
+          (typeof note === "string" && note.trim()) ||
+          (normalizedTargetKyc === "permanently_rejected"
+            ? "Your application did not meet Skilled4U Trust & Safety verification criteria."
+            : normalizedTargetKyc === "reverification_required"
+              ? "Please re-verify your updated identity or payout credentials before going back online."
+              : "Your submitted NIN, selfie, or government ID could not be verified. Please re-upload clear documents.");
+        updateValues.kycRejectionReason = resolvedReason;
+        updateValues.kycRejectedFields = sanitizedRejectedFields;
+        updateValues.kycReviewedAt = now;
+        updateValues.kycReviewedBy = actor.id;
+        updateValues.isOnline = false;
       }
     }
-    if (typeof isOnline === "boolean" && kycStatus !== "rejected") {
-      updateValues.isOnline = isOnline;
+
+    if (typeof isOnline === "boolean") {
+      // Even an admin cannot force an unverified artisan online
+      if (isOnline && normalizedTargetKyc && normalizedTargetKyc !== "verified") {
+        updateValues.isOnline = false;
+      } else if (
+        isOnline &&
+        !normalizedTargetKyc &&
+        previousRows.some((r) => !isArtisanVerified(r))
+      ) {
+        return NextResponse.json(
+          {
+            error: "Cannot set an unverified artisan online. Approve KYC first.",
+            code: "KYC_NOT_VERIFIED",
+          },
+          { status: 400 }
+        );
+      } else {
+        updateValues.isOnline = isOnline;
+      }
     }
 
     const updatedRows = await db
@@ -451,6 +725,9 @@ export async function PATCH(req: NextRequest) {
 
     for (const updated of updatedRows) {
       const previous = previousRows.find((r) => r.id === updated.id);
+      const prevCanonical = resolveCanonicalKycStatus(previous);
+      const nextCanonical = resolveCanonicalKycStatus(updated);
+
       const [linkedUser] = await db
         .select()
         .from(userTable)
@@ -465,13 +742,17 @@ export async function PATCH(req: NextRequest) {
         .limit(1);
 
       if (linkedUser) {
-        const isKycVerified = updated.kycStatus === "verified";
-        const isKycRejected = updated.kycStatus === "rejected";
+        const isKycVerified = nextCanonical === "verified";
+        const isKycRejected =
+          nextCanonical === "resubmission_required" ||
+          nextCanonical === "permanently_rejected";
+        const isSuspended = nextCanonical === "suspended";
+
         await db
           .update(userTable)
           .set({
             name: updated.name,
-            phone: updated.phone,
+            ...(updated.phone ? { phone: updated.phone } : {}),
             city: updated.city,
             onboardingStatus: isKycVerified
               ? "completed"
@@ -479,36 +760,89 @@ export async function PATCH(req: NextRequest) {
                 ? "kyc_rejected"
                 : "pending_kyc",
             onboardingStep: isKycVerified ? 5 : 4,
-            accountStatus: isKycVerified ? "verified" : "pending",
-            updatedAt: new Date(),
+            accountStatus: isSuspended
+              ? "suspended"
+              : isKycVerified
+                ? "verified"
+                : "pending",
+            ...(isSuspended ? { banned: true } : {}),
+            updatedAt: now,
           })
           .where(eq(userTable.id, linkedUser.id));
+
+        // Immediately revoke active sessions if suspended
+        if (isSuspended) {
+          await db
+            .delete(sessionTable)
+            .where(eq(sessionTable.userId, linkedUser.id));
+        }
       }
 
-      if (
-        typeof kycStatus === "string" &&
-        previous &&
-        previous.kycStatus !== kycStatus
-      ) {
-        await sendArtisanKycStatusEmail({
-          to: updated.email,
-          name: updated.name,
-          trade: updated.trade,
-          kycStatus: updated.kycStatus as "verified" | "pending" | "rejected",
-          note: updated.kycRejectionReason || undefined,
+      if (normalizedTargetKyc && prevCanonical !== nextCanonical) {
+        const historyAction =
+          nextCanonical === "verified"
+            ? "approved"
+            : nextCanonical === "permanently_rejected"
+              ? "permanently_rejected"
+              : nextCanonical === "reverification_required"
+                ? "reverification_triggered"
+                : nextCanonical === "suspended"
+                  ? "suspended"
+                  : "resubmission_required";
+
+        await recordKycReviewHistory({
+          artisanId: updated.id,
+          attemptNumber: Math.max(1, updated.kycSubmissionCount || 1),
+          action: historyAction,
+          actorUserId: actor.id,
+          actorEmail: actor.email,
+          rejectedFields: updated.kycRejectedFields || [],
+          reason: updated.kycRejectionReason || null,
+          internalNotes:
+            typeof internalNotes === "string" ? internalNotes.trim() : null,
+        });
+
+        await recordAdminAudit({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          action:
+            nextCanonical === "verified"
+              ? "verify_artisan"
+              : nextCanonical === "suspended"
+                ? "suspend_user"
+                : "reject_artisan",
+          targetUserId: linkedUser?.id || updated.userId || null,
+          targetUserEmail: updated.email,
+          targetRole: "artisan",
+          details: {
+            artisanId: updated.id,
+            previousKycStatus: prevCanonical,
+            nextKycStatus: nextCanonical,
+            rejectedFields: updated.kycRejectedFields || [],
+            reason: updated.kycRejectionReason || null,
+            overrideIncomplete: Boolean(overrideIncomplete),
+          },
+        });
+
+        await notifyArtisanOfKycDecision({
+          artisan: updated,
+          userId: linkedUser?.id || updated.userId,
+          nextStatus: nextCanonical,
+          rejectedFields: updated.kycRejectedFields || [],
+          reason: updated.kycRejectionReason || null,
         });
       }
     }
 
     const sanitizedUpdated = updatedRows.map((r) => ({
       ...r,
+      kycStatus: resolveCanonicalKycStatus(r),
       ninEncrypted: null,
       ninHash: null,
     }));
 
     return NextResponse.json({
-      data:
-        targetIds.length === 1 ? sanitizedUpdated[0] : sanitizedUpdated,
+      data: targetIds.length === 1 ? sanitizedUpdated[0] : sanitizedUpdated,
     });
   } catch (error) {
     console.error("PATCH /api/v1/artisans error:", error);

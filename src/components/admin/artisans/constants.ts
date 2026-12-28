@@ -94,9 +94,11 @@ export const USER_GROUP_OPTIONS = [
 ] as const;
 
 export const ARTISAN_KYC_OPTIONS = [
-  { id: "verified", label: "Verified KYC" },
-  { id: "pending", label: "Pending KYC" },
-  { id: "rejected", label: "Rejected KYC" },
+  { id: "verified", label: "Approve & Verify (Live Dispatch)" },
+  { id: "resubmission_required", label: "Request Fixes (Resubmission Required)" },
+  { id: "pending_review", label: "Pending Review" },
+  { id: "reverification_required", label: "Require Re-Verification (Pause Online)" },
+  { id: "permanently_rejected", label: "Permanently Decline Application" },
 ] as const;
 
 export const CUSTOMER_STATUS_OPTIONS = [

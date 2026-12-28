@@ -39,29 +39,8 @@ function shouldUseHtmlDeepLinkHandoff(req: NextRequest): boolean {
   return /android/i.test(ua);
 }
 
-function buildAndroidIntentUrl(deepLinkUrl: string): string | null {
-  try {
-    const parsed = new URL(deepLinkUrl);
-    const scheme = parsed.protocol.replace(/:$/, "").toLowerCase();
-    const withoutScheme = deepLinkUrl.slice(parsed.protocol.length + 2);
-    let pkg = "";
-    if (scheme === "skilled4uapp") {
-      pkg = "com.elinez.skilled4uapp";
-    } else if (scheme === "exp" || scheme === "exps") {
-      pkg = "host.exp.exponent";
-    }
-    const intentParts = [
-      `scheme=${scheme}`,
-      "action=android.intent.action.VIEW",
-      "category=android.intent.category.BROWSABLE",
-    ];
-    if (pkg) {
-      intentParts.push(`package=${pkg}`);
-    }
-    return `intent://${withoutScheme}#Intent;${intentParts.join(";")};end`;
-  } catch {
-    return null;
-  }
+function isExpoGoDeepLink(deepLinkUrl: string): boolean {
+  return deepLinkUrl.startsWith("exp://") || deepLinkUrl.startsWith("exps://");
 }
 
 function buildMobileDeepLinkResponse(
@@ -79,25 +58,27 @@ function buildMobileDeepLinkResponse(
     return NextResponse.redirect(deepLinkUrl, { status: 302 });
   }
 
-  const intentUrl = buildAndroidIntentUrl(deepLinkUrl);
-  const primaryHref = intentUrl || deepLinkUrl;
-  const safePrimaryHref = escapeHtml(primaryHref);
+  // IMPORTANT: Never emit `intent://...;package=...;end` without an HTTPS fallback,
+  // because Android Chrome redirects unmatched package intents straight to Google Play Store.
+  // Use the direct deep-link URL (`skilled4uapp://...` or `exp://...`) so Chrome never opens Play Store.
+  const isExpoGo = isExpoGoDeepLink(deepLinkUrl);
   const safeDirectHref = escapeHtml(deepLinkUrl);
   const safeTitle = escapeHtml(options.title);
   const safeSubtitle = escapeHtml(options.subtitle);
   const safeButtonLabel = escapeHtml(
     options.buttonLabel || "Return to Skilled4U"
   );
-  const jsPrimaryTarget = JSON.stringify(primaryHref).replace(/</g, "\\u003c");
+  const jsDirectTarget = JSON.stringify(deepLinkUrl).replace(/</g, "\\u003c");
   const isError = options.status === "error";
   const badgeBg = isError ? "#FEF2F2" : "#EFF6FF";
   const badgeColor = isError ? "#DC2626" : "#1664F6";
   const badgeText = isError ? "Sign-In Notice" : "Google Verified";
-  const closeHint = options.hasMobileNonce
+
+  const closeBannerText = options.hasMobileNonce
     ? isError
-      ? "Or tap ✕ at the top-left to return to Skilled4U."
-      : "Or tap ✕ at the top-left to return — you&apos;re already signed in!"
-    : "If Skilled4U didn&apos;t open automatically, tap the button above.";
+      ? "Tap ✕ at the top-left to return to Skilled4U."
+      : "You're signed in! Tap ✕ at the top-left to go straight into Skilled4U."
+    : "If Skilled4U didn't open automatically, tap the button below.";
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -163,10 +144,21 @@ function buildMobileDeepLinkResponse(
         color: #071a38;
       }
       p {
-        margin: 0 0 24px;
+        margin: 0 0 20px;
         font-size: 14px;
         line-height: 1.55;
         color: #4b6587;
+      }
+      .callout {
+        margin: 0 0 18px;
+        padding: 12px 14px;
+        border-radius: 16px;
+        background: ${isError ? "#FEF2F2" : "#ECFDF5"};
+        border: 1px solid ${isError ? "#FECACA" : "#A7F3D0"};
+        color: ${isError ? "#991B1B" : "#065F46"};
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.45;
       }
       .btn {
         display: block;
@@ -180,21 +172,6 @@ function buildMobileDeepLinkResponse(
         text-decoration: none;
         box-shadow: 0 10px 24px rgba(22, 100, 246, 0.28);
       }
-      .alt-link {
-        display: inline-block;
-        margin-top: 14px;
-        font-size: 13px;
-        font-weight: 600;
-        color: #1664f6;
-        text-decoration: underline;
-      }
-      .hint {
-        margin-top: 14px;
-        margin-bottom: 0;
-        font-size: 12px;
-        line-height: 1.5;
-        color: #64748b;
-      }
     </style>
   </head>
   <body>
@@ -203,20 +180,23 @@ function buildMobileDeepLinkResponse(
       <div><span class="badge">${badgeText}</span></div>
       <h1>${safeTitle}</h1>
       <p>${safeSubtitle}</p>
-      <a id="return-app-btn" class="btn" href="${safePrimaryHref}">${safeButtonLabel}</a>
-      ${intentUrl ? `<a id="direct-link-btn" class="alt-link" href="${safeDirectHref}">Try direct app link</a>` : ""}
-      <p id="fallback-hint" class="hint">${closeHint}</p>
+      <div id="close-callout" class="callout">${escapeHtml(closeBannerText)}</div>
+      <a id="return-app-btn" class="btn" href="${safeDirectHref}">${safeButtonLabel}</a>
     </main>
-    <script>
+    ${
+      isExpoGo
+        ? ""
+        : `<script>
       (function () {
-        var target = ${jsPrimaryTarget};
+        var target = ${jsDirectTarget};
         setTimeout(function () {
           try {
             window.location.href = target;
           } catch (e) {}
-        }, 60);
+        }, 80);
       })();
-    </script>
+    </script>`
+    }
   </body>
 </html>`;
 

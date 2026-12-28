@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
+import { isArtisanVerified } from "@/lib/kyc-lifecycle";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
 import { payments, bookings, artisans } from "@/db/schema";
@@ -106,6 +107,7 @@ export async function POST(req: NextRequest) {
 
     const [artisan] = await db
       .select({
+        kycStatus: artisans.kycStatus,
         bankName: artisans.bankName,
         bankAccountNumber: artisans.bankAccountNumber,
         bankAccountName: artisans.bankAccountName,
@@ -113,6 +115,17 @@ export async function POST(req: NextRequest) {
       .from(artisans)
       .where(eq(artisans.id, payment.artisanId))
       .limit(1);
+
+    if (!artisan || !isArtisanVerified(artisan)) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot release escrow: Artisan KYC and settlement bank verification must be active before payout.",
+          code: "ARTISAN_NOT_VERIFIED",
+        },
+        { status: 403 }
+      );
+    }
 
     const bankName = artisan?.bankName?.trim();
     const accountNumber = artisan?.bankAccountNumber?.trim();

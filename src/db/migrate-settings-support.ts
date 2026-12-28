@@ -11,7 +11,7 @@ async function main() {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS "platform_settings" (
       "id" text PRIMARY KEY,
-      "key_code" text NOT NULL UNIQUE,
+      "key_code" text NOT NULL CONSTRAINT "platform_settings_key_code_unique" UNIQUE,
       "title" text NOT NULL,
       "category" text NOT NULL DEFAULT 'governance',
       "value" text NOT NULL,
@@ -33,7 +33,7 @@ async function main() {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS "support_tickets" (
       "id" text PRIMARY KEY,
-      "ticket_code" text NOT NULL UNIQUE,
+      "ticket_code" text NOT NULL CONSTRAINT "support_tickets_ticket_code_unique" UNIQUE,
       "requester_user_id" text REFERENCES "user"("id") ON DELETE SET NULL,
       "requester_name" text NOT NULL,
       "requester_role" text NOT NULL DEFAULT 'Client',
@@ -58,7 +58,7 @@ async function main() {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS "disputes" (
       "id" text PRIMARY KEY,
-      "case_code" text NOT NULL UNIQUE,
+      "case_code" text NOT NULL CONSTRAINT "disputes_case_code_unique" UNIQUE,
       "booking_id" text REFERENCES "bookings"("id") ON DELETE SET NULL,
       "booking_code" text NOT NULL,
       "client_name" text NOT NULL,

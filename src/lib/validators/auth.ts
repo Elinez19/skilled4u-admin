@@ -154,9 +154,30 @@ export const customerOnboardingSchema = z.object({
 export const artisanKycNumberRegex = /^\d{11}$/;
 export const nubanAccountRegex = /^\d{10}$/;
 
+const mediaRefSchema = z
+  .string()
+  .trim()
+  .min(1, "Document photo is required")
+  .refine(
+    (val) =>
+      val.startsWith("https://") ||
+      val.startsWith("http://") ||
+      val.startsWith("/api/v1/uploads/kyc/") ||
+      val.startsWith("/images/") ||
+      val.startsWith("data:image/"),
+    "Must be a valid uploaded document path, URL, or image data URI"
+  );
+
 export const artisanOnboardingSchema = z.object({
   step: z
-    .enum(["trade_profile", "kyc_submission", "complete_all"])
+    .enum([
+      "personal_trade",
+      "location",
+      "skills_portfolio",
+      "trade_profile",
+      "kyc_submission",
+      "complete_all",
+    ])
     .optional()
     .default("complete_all"),
   name: z.string().trim().min(2).max(120).optional(),
@@ -169,6 +190,9 @@ export const artisanOnboardingSchema = z.object({
   about: z.string().trim().max(2000).optional(),
   skills: z.array(z.string().trim()).optional(),
   portfolioImages: z.array(z.string().trim()).optional(),
+  profileImage: mediaRefSchema.optional(),
+  yearsOfExperience: z.string().trim().max(60).optional(),
+  serviceRadiusKm: z.coerce.number().int().min(1).max(100).optional(),
   ninNumber: z
     .string()
     .trim()
@@ -181,16 +205,12 @@ export const artisanOnboardingSchema = z.object({
     .regex(nubanAccountRegex, "Bank account number (NUBAN) must be 10 digits")
     .optional(),
   bankAccountName: z.string().trim().min(2).max(120).optional(),
-  kycSelfieUrl: z
-    .string()
-    .trim()
-    .url("A valid URL for the KYC live selfie photo is required")
-    .optional(),
-  kycIdDocumentUrl: z
-    .string()
-    .trim()
-    .url("A valid URL for the government ID document photo is required")
-    .optional(),
+  kycSelfieUrl: mediaRefSchema.optional(),
+  kycSelfieSource: z.enum(["camera", "gallery"]).optional(),
+  kycIdDocumentUrl: mediaRefSchema.optional(),
+  kycIdBackUrl: mediaRefSchema.optional().nullable(),
+  kycProofOfAddressUrl: mediaRefSchema.optional().nullable(),
+  tradeCertificateUrl: mediaRefSchema.optional().nullable(),
   kycIdType: z
     .enum([
       "nin_slip",
@@ -201,6 +221,11 @@ export const artisanOnboardingSchema = z.object({
     ])
     .optional()
     .default("nin_slip"),
+  guarantorName: z.string().trim().min(2).max(120).optional(),
+  guarantorPhone: z.string().trim().min(7).max(24).optional(),
+  guarantorRelationship: z.string().trim().min(2).max(60).optional(),
+  termsAccepted: z.boolean().optional(),
+  termsVersion: z.string().trim().max(32).optional(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
 });

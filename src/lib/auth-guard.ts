@@ -12,6 +12,18 @@ import {
   type ArtisanRow,
   type UserRow,
 } from "@/db/schema";
+import {
+  CURRENT_TERMS_VERSION,
+  MAX_KYC_ATTEMPTS,
+  evaluateBankNameMatch,
+  getMissingKycRequirements,
+  hasArtisanBankDetails,
+  hasArtisanGuarantor,
+  hasArtisanKycDocs,
+  hasArtisanNin,
+  isPlaceholderPhone,
+  resolveCanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
 
 export type NormalizedRole = "admin" | "client" | "artisan";
 export type AdminScope = "super_admin" | "kyc_moderator" | "dispatch_support";
@@ -848,28 +860,91 @@ export function buildOnboardingChecklist(
 ) {
   const role = normalizeUserRole(user.role);
   if (role === "artisan") {
-    const hasNin = Boolean(
+    const canonicalKycStatus = resolveCanonicalKycStatus(artisanProfile, user);
+    const hasNin = hasArtisanNin(artisanProfile);
+    const hasKycDocs = hasArtisanKycDocs(artisanProfile);
+    const hasBank = hasArtisanBankDetails(artisanProfile);
+    const hasGuarantor = hasArtisanGuarantor(artisanProfile);
+    const hasRealPhone = !isPlaceholderPhone(artisanProfile?.phone || user.phone);
+    const tradeProfileCompleted = Boolean(
       artisanProfile &&
-        (artisanProfile.ninEncrypted ||
-          artisanProfile.ninHash ||
-          artisanProfile.ninNumber)
+        artisanProfile.trade &&
+        artisanProfile.trade !== "General Skilled Specialist" &&
+        artisanProfile.address
     );
-    const hasKycDocs = Boolean(
-      artisanProfile &&
-        artisanProfile.kycSelfieUrl &&
-        artisanProfile.kycIdDocumentUrl
+    const termsAccepted = Boolean(artisanProfile?.termsAcceptedAt);
+    const kycSubmitted =
+      canonicalKycStatus === "pending_review" ||
+      canonicalKycStatus === "under_review" ||
+      canonicalKycStatus === "verified" ||
+      canonicalKycStatus === "reverification_required" ||
+      Boolean(artisanProfile?.kycSubmittedAt && hasNin && hasKycDocs && hasBank);
+
+    const kycVerified = canonicalKycStatus === "verified";
+    const missingRequirements = getMissingKycRequirements(artisanProfile, user);
+    const bankNameMatch = evaluateBankNameMatch(
+      artisanProfile?.name || user.name,
+      artisanProfile?.bankAccountName
     );
+
+    let nextRoute:
+      | "verify_email"
+      | "artisan_wizard"
+      | "artisan_kyc"
+      | "artisan_status"
+      | "artisan_dashboard"
+      | "account_suspended" = "artisan_wizard";
+
+    if (user.banned || user.accountStatus === "suspended" || canonicalKycStatus === "suspended") {
+      nextRoute = "account_suspended";
+    } else if (!user.emailVerified) {
+      nextRoute = "verify_email";
+    } else if (kycVerified) {
+      nextRoute = "artisan_dashboard";
+    } else if (
+      canonicalKycStatus === "pending_review" ||
+      canonicalKycStatus === "under_review" ||
+      canonicalKycStatus === "resubmission_required" ||
+      canonicalKycStatus === "permanently_rejected" ||
+      canonicalKycStatus === "reverification_required"
+    ) {
+      nextRoute = "artisan_status";
+    } else if (tradeProfileCompleted && hasRealPhone) {
+      nextRoute = "artisan_kyc";
+    } else {
+      nextRoute = "artisan_wizard";
+    }
+
     return {
       accountCreated: true,
       emailVerified: Boolean(user.emailVerified),
-      tradeProfileCompleted: Boolean(artisanProfile && artisanProfile.trade),
-      kycSubmitted: Boolean(
-        artisanProfile && hasNin && artisanProfile.bankAccountNumber
-      ),
+      hasRealPhone,
+      tradeProfileCompleted,
+      kycSubmitted,
       kycDocumentsUploaded: hasKycDocs,
-      kycVerified: artisanProfile?.kycStatus === "verified",
-      kycStatus: artisanProfile?.kycStatus || "pending",
+      bankDetailsCompleted: hasBank,
+      bankNameMatch: bankNameMatch.status,
+      guarantorCompleted: hasGuarantor,
+      termsAccepted,
+      termsVersion: artisanProfile?.termsVersion || null,
+      requiredTermsVersion: CURRENT_TERMS_VERSION,
+      kycVerified,
+      kycStatus: canonicalKycStatus,
       kycRejectionReason: artisanProfile?.kycRejectionReason || null,
+      kycRejectedFields: artisanProfile?.kycRejectedFields || [],
+      kycSubmissionCount: artisanProfile?.kycSubmissionCount ?? 0,
+      maxKycAttempts: MAX_KYC_ATTEMPTS,
+      kycSubmittedAt: artisanProfile?.kycSubmittedAt
+        ? new Date(artisanProfile.kycSubmittedAt).toISOString()
+        : null,
+      kycReviewedAt: artisanProfile?.kycReviewedAt
+        ? new Date(artisanProfile.kycReviewedAt).toISOString()
+        : null,
+      canGoOnline: kycVerified,
+      canAcceptBookings: kycVerified,
+      canWithdrawPayouts: kycVerified && hasBank,
+      missingRequirements,
+      nextRoute,
       currentStatus: user.onboardingStatus,
       currentStep: user.onboardingStep,
     };
@@ -889,10 +964,21 @@ export function buildOnboardingChecklist(
     };
   }
 
+  const hasRealPhone = !isPlaceholderPhone(user.phone);
+  const locationProfileCompleted = Boolean(
+    hasRealPhone && user.city && user.address
+  );
+
   return {
     accountCreated: true,
     emailVerified: Boolean(user.emailVerified),
-    locationProfileCompleted: Boolean(user.phone && user.city),
+    hasRealPhone,
+    locationProfileCompleted,
+    nextRoute: !user.emailVerified
+      ? "verify_email"
+      : locationProfileCompleted && user.onboardingStatus === "completed"
+        ? "customer_home"
+        : "customer_setup",
     currentStatus: user.onboardingStatus,
     currentStep: user.onboardingStep,
   };

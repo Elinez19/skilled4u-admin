@@ -24,6 +24,10 @@ import { useAdminToast } from "@/components/admin/ui/admin-toast";
 import { CtaButton } from "@/components/landing/ui/cta-button";
 import type { ArtisanRow, UserRow } from "@/db/schema";
 import { useArtisansKyc } from "@/hooks/admin/use-artisans-kyc";
+import {
+  isArtisanInReviewQueue,
+  resolveCanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
 import { motionTokens } from "@/lib/motion";
 import { AdminsTable } from "./admins-table";
 import { ArtisansTable } from "./artisans-table";
@@ -122,6 +126,23 @@ export function ArtisansKycWorkspace({
   const [kycReviewArtisan, setKycReviewArtisan] =
     React.useState<ArtisanRow | null>(null);
 
+  // Auto-open KYC review modal when navigating from Admin notification/email deep link (?review=<artisanId>)
+  const deepLinkHandledRef = React.useRef(false);
+  React.useEffect(() => {
+    if (deepLinkHandledRef.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const reviewId = params.get("review");
+    if (!reviewId) return;
+    const target = artisans.find((a) => a.id === reviewId);
+    if (!target) return;
+    deepLinkHandledRef.current = true;
+    const timer = window.setTimeout(() => {
+      setActiveView("artisans");
+      setKycReviewArtisan(target);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [artisans]);
+
   const [adminModalOpen, setAdminModalOpen] = React.useState(false);
   const [editingAdmin, setEditingAdmin] = React.useState<AdminRecord | null>(
     null
@@ -179,7 +200,14 @@ export function ArtisansKycWorkspace({
 
   const filteredArtisans = React.useMemo(() => {
     return artisans.filter((a) => {
-      const matchesKyc = kycFilter === "all" || a.kycStatus === kycFilter;
+      const canonical = resolveCanonicalKycStatus(a);
+      const matchesKyc =
+        kycFilter === "all" ||
+        (kycFilter === "pending" && isArtisanInReviewQueue(a)) ||
+        (kycFilter === "verified" && canonical === "verified") ||
+        (kycFilter === "rejected" &&
+          (canonical === "resubmission_required" ||
+            canonical === "permanently_rejected"));
       const matchesSearch =
         !q ||
         a.name.toLowerCase().includes(q) ||

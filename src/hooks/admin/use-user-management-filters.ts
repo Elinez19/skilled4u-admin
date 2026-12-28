@@ -2,6 +2,10 @@
 
 import { useMemo, useState } from "react";
 import type { ArtisanRow } from "@/db/schema";
+import {
+  isArtisanInReviewQueue,
+  resolveCanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
 import type { AdminTabOption } from "@/components/admin/ui/admin-segmented-tabs";
 import type {
   AdminRecord,
@@ -66,8 +70,9 @@ export function useUserManagementFilters({
     return artisans.filter((a) => {
       const matchesStatus =
         filter === "artisans_all" ||
-        (filter === "artisans_pending" && a.kycStatus === "pending") ||
-        (filter === "artisans_verified" && a.kycStatus === "verified");
+        (filter === "artisans_pending" && isArtisanInReviewQueue(a)) ||
+        (filter === "artisans_verified" &&
+          resolveCanonicalKycStatus(a) === "verified");
       const matchesSearch =
         !q ||
         a.name.toLowerCase().includes(q) ||

@@ -14,6 +14,7 @@ import {
   resolveAdminScope,
   verifyPortalRoleMatch,
 } from "@/lib/auth-guard";
+import { resolveCanonicalKycStatus } from "@/lib/kyc-lifecycle";
 import { protectAuthLogin } from "@/lib/arcjet";
 import { loginSchema } from "@/lib/validators/auth";
 import { db } from "@/db";
@@ -214,7 +215,14 @@ export async function POST(req: NextRequest) {
           )
         )
         .limit(1);
-      artisanProfile = foundArtisan || null;
+      artisanProfile = foundArtisan
+        ? {
+            ...foundArtisan,
+            kycStatus: resolveCanonicalKycStatus(foundArtisan, dbUser),
+            ninEncrypted: null,
+            ninHash: null,
+          }
+        : null;
     }
 
     const onboardingChecklist = buildOnboardingChecklist(dbUser, artisanProfile);

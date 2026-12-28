@@ -4,6 +4,7 @@ import {
   buildOnboardingChecklist,
   requireAuth,
 } from "@/lib/auth-guard";
+import { resolveCanonicalKycStatus } from "@/lib/kyc-lifecycle";
 import { updateMeSchema } from "@/lib/validators/auth";
 import { db } from "@/db";
 import { artisans, user as userTable } from "@/db/schema";
@@ -39,7 +40,12 @@ export async function GET(req: NextRequest) {
         )
         .limit(1);
       artisanProfile = foundArtisan
-        ? { ...foundArtisan, ninEncrypted: null, ninHash: null }
+        ? {
+            ...foundArtisan,
+            kycStatus: resolveCanonicalKycStatus(foundArtisan, user),
+            ninEncrypted: null,
+            ninHash: null,
+          }
         : null;
     }
 

@@ -3,9 +3,10 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { desc, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
+import { isArtisanVerified } from "@/lib/kyc-lifecycle";
 import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
-import { artisans, bookings, payments } from "@/db/schema";
+import { artisans, bookings, payments, user as userTable } from "@/db/schema";
 
 const BOOKING_STATUSES = [
   "pending",
@@ -181,7 +182,81 @@ export async function POST(req: NextRequest) {
       agreedAmount,
     } = parsed.data;
 
-    const isAdmin = normalizeUserRole(guard.auth.user.role) === "admin";
+    const callerRole = normalizeUserRole(guard.auth.user.role);
+    const isAdmin = callerRole === "admin";
+
+    // Customers must verify their email before creating bookings
+    if (!isAdmin && !guard.auth.user.emailVerified) {
+      return NextResponse.json(
+        {
+          error:
+            "Please verify your email address before booking an artisan.",
+          code: "EMAIL_NOT_VERIFIED",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Artisans cannot book themselves or place customer bookings under an artisan account
+    if (callerRole === "artisan") {
+      return NextResponse.json(
+        {
+          error:
+            "Artisan accounts cannot place customer service bookings. Please use a Customer account.",
+          code: "FORBIDDEN_ROLE",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Enforce that the target artisan exists, is KYC-verified, and is not suspended
+    const [targetArtisan] = await db
+      .select()
+      .from(artisans)
+      .where(eq(artisans.id, artisanId))
+      .limit(1);
+
+    if (!targetArtisan) {
+      return NextResponse.json(
+        {
+          error: "Selected artisan could not be found.",
+          code: "ARTISAN_NOT_FOUND",
+        },
+        { status: 404 }
+      );
+    }
+
+    let targetArtisanUser: typeof userTable.$inferSelect | null = null;
+    if (targetArtisan.userId) {
+      const [foundUser] = await db
+        .select()
+        .from(userTable)
+        .where(eq(userTable.id, targetArtisan.userId))
+        .limit(1);
+      targetArtisanUser = foundUser || null;
+    }
+
+    if (!isAdmin && !isArtisanVerified(targetArtisan, targetArtisanUser)) {
+      return NextResponse.json(
+        {
+          error:
+            "This artisan is not yet verified for live bookings. Please choose a NIN-verified artisan.",
+          code: "ARTISAN_NOT_VERIFIED",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (!isAdmin && targetArtisan.userId === guard.auth.user.id) {
+      return NextResponse.json(
+        {
+          error: "You cannot create a booking with your own artisan profile.",
+          code: "SELF_BOOKING_FORBIDDEN",
+        },
+        { status: 403 }
+      );
+    }
+
     const resolvedClientName = clientName || guard.auth.user.name;
     const resolvedClientEmail =
       isAdmin && clientEmail ? clientEmail : guard.auth.user.email;
@@ -205,8 +280,8 @@ export async function POST(req: NextRequest) {
         clientEmail: resolvedClientEmail,
         clientPhone:
           clientPhone || guard.auth.user.phone || "+234 800 000 0000",
-        artisanId,
-        artisanName: artisanName || "Skilled4U Pro",
+        artisanId: targetArtisan.id,
+        artisanName: artisanName || targetArtisan.name || "Skilled4U Pro",
         categoryId: categoryId || null,
         serviceTitle,
         description: description || serviceTitle,
@@ -287,16 +362,34 @@ export async function PATCH(req: NextRequest) {
       existingBooking.clientEmail.toLowerCase() === caller.email.toLowerCase();
 
     let isAssignedArtisan = false;
+    let callerArtisanProfile: typeof artisans.$inferSelect | null = null;
     if (callerRole === "artisan") {
       const [artisanProfile] = await db
-        .select({ id: artisans.id })
+        .select()
         .from(artisans)
         .where(
           or(eq(artisans.userId, caller.id), eq(artisans.email, caller.email))
         )
         .limit(1);
+      callerArtisanProfile = artisanProfile || null;
       isAssignedArtisan = Boolean(
         artisanProfile && existingBooking.artisanId === artisanProfile.id
+      );
+    }
+
+    if (
+      isAssignedArtisan &&
+      status &&
+      (status === "accepted" || status === "in_progress") &&
+      !isArtisanVerified(callerArtisanProfile, caller)
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Your artisan KYC verification must be approved before you can accept or start jobs.",
+          code: "KYC_NOT_VERIFIED",
+        },
+        { status: 403 }
       );
     }
 

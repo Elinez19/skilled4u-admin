@@ -1,18 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, ne, or } from "drizzle-orm";
-import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
+import {
+  buildOnboardingChecklist,
+  normalizeUserRole,
+  requireAuth,
+} from "@/lib/auth-guard";
 import { prepareNinStorage } from "@/lib/kyc-crypto";
+import {
+  CURRENT_TERMS_VERSION,
+  MAX_KYC_ATTEMPTS,
+  hasArtisanNin,
+  isPlaceholderPhone,
+  normalizePhoneE164,
+  resolveCanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
+import { externalizeIfDataUri } from "@/lib/kyc-storage";
+import {
+  notifyAdminsOfKycSubmission,
+  recordKycReviewHistory,
+} from "@/lib/notifications";
 import { protectMutationApi } from "@/lib/arcjet";
 import { artisanOnboardingSchema } from "@/lib/validators/auth";
 import { db } from "@/db";
 import { artisans, user as userTable } from "@/db/schema";
-import { sendWelcomeOnboardingEmail } from "@/lib/resend";
 
 /**
  * POST /api/v1/auth/onboarding/artisan
- * Multi-step Artisan Mobile App onboarding, encrypted NIN + Selfie/ID KYC submission,
- * and KYC rejection re-submission endpoint.
- * Strictly requires an active authenticated Artisan (or Admin) session to prevent IDOR and cross-role mutation.
+ * Uber Driver-grade multi-step Artisan Partner application, draft auto-save,
+ * private KYC document upload externalization, encrypted NIN + NUBAN + Guarantor + Terms submission,
+ * and structured Admin notification + KYC audit history recording.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -61,6 +77,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Require email verification before submitting artisan onboarding/KYC
+    if (!isAdmin && !targetUser.emailVerified) {
+      return NextResponse.json(
+        {
+          error:
+            "Please verify your email address with the 6-digit code before completing your artisan application.",
+          code: "EMAIL_NOT_VERIFIED",
+        },
+        { status: 403 }
+      );
+    }
+
     const {
       step = "complete_all",
       name,
@@ -71,6 +99,9 @@ export async function POST(req: NextRequest) {
       about,
       skills,
       portfolioImages,
+      profileImage,
+      yearsOfExperience,
+      serviceRadiusKm,
       city,
       address,
       latitude,
@@ -80,8 +111,17 @@ export async function POST(req: NextRequest) {
       bankAccountNumber,
       bankAccountName,
       kycSelfieUrl,
+      kycSelfieSource,
       kycIdDocumentUrl,
+      kycIdBackUrl,
+      kycProofOfAddressUrl,
+      tradeCertificateUrl,
       kycIdType = "nin_slip",
+      guarantorName,
+      guarantorPhone,
+      guarantorRelationship,
+      termsAccepted,
+      termsVersion,
     } = parsed.data;
     const serviceKey = body.serviceKey;
 
@@ -97,46 +137,282 @@ export async function POST(req: NextRequest) {
       )
       .limit(1);
 
-    const resolvedName = name || targetUser.name;
-    const resolvedPhone =
-      phone ||
-      targetUser.phone ||
-      existingArtisan?.phone ||
-      "+234 803 000 0000";
+    const previousCanonicalStatus = resolveCanonicalKycStatus(
+      existingArtisan,
+      targetUser
+    );
+
+    // Block permanently rejected artisans from self-resubmitting
+    if (!isAdmin && previousCanonicalStatus === "permanently_rejected") {
+      return NextResponse.json(
+        {
+          error:
+            "Your application was permanently declined. Please contact Skilled4U Trust & Safety to appeal.",
+          code: "APPLICATION_PERMANENTLY_REJECTED",
+        },
+        { status: 403 }
+      );
+    }
+
+    const isKycStep = step === "kyc_submission" || step === "complete_all";
+
+    // Prevent editing locked KYC documents while an admin has actively claimed the review
+    if (
+      !isAdmin &&
+      isKycStep &&
+      previousCanonicalStatus === "under_review"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Your application is currently being reviewed by a KYC moderator and cannot be edited right now.",
+          code: "KYC_UNDER_REVIEW_LOCKED",
+        },
+        { status: 409 }
+      );
+    }
+
+    // Enforce maximum re-submission attempts to stop infinite spam loops
+    const currentAttempts = existingArtisan?.kycSubmissionCount ?? 0;
+    const isResubmission =
+      previousCanonicalStatus === "resubmission_required" ||
+      previousCanonicalStatus === "reverification_required";
+
+    if (
+      !isAdmin &&
+      isKycStep &&
+      isResubmission &&
+      currentAttempts >= MAX_KYC_ATTEMPTS
+    ) {
+      return NextResponse.json(
+        {
+          error: `You have reached the maximum of ${MAX_KYC_ATTEMPTS} verification attempts. Please contact Skilled4U Trust & Safety for manual review.`,
+          code: "MAX_KYC_ATTEMPTS_EXCEEDED",
+        },
+        { status: 403 }
+      );
+    }
+
+    const resolvedName = (name || targetUser.name).trim();
+    const normalizedPhoneInput = normalizePhoneE164(phone);
+    const existingValidPhone = !isPlaceholderPhone(existingArtisan?.phone)
+      ? existingArtisan?.phone
+      : !isPlaceholderPhone(targetUser.phone)
+        ? targetUser.phone
+        : "";
+    const resolvedPhone = normalizedPhoneInput || existingValidPhone || "";
+
     const resolvedCity =
       city || targetUser.city || existingArtisan?.city || "Abuja (Wuse II)";
     const resolvedAddress =
-      address || targetUser.address || existingArtisan?.address || resolvedCity;
+      address !== undefined
+        ? address
+        : targetUser.address || existingArtisan?.address || "";
     const resolvedTrade =
-      trade || existingArtisan?.trade || "AC & Refrigeration Specialist";
+      trade !== undefined ? trade : existingArtisan?.trade || "";
     const rateNum =
       Number(hourlyRateNumeric) ||
       existingArtisan?.hourlyRateNumeric ||
       15000;
     const formattedRate = `₦${rateNum.toLocaleString()}`;
 
-    const isKycStep = step === "kyc_submission" || step === "complete_all";
-    const effectiveSelfieUrl =
-      kycSelfieUrl || existingArtisan?.kycSelfieUrl || null;
-    const effectiveIdDocUrl =
-      kycIdDocumentUrl || existingArtisan?.kycIdDocumentUrl || null;
+    // Externalize any inline base64 data URIs into private `kyc_documents` table
+    const [
+      selfieStored,
+      idFrontStored,
+      idBackStored,
+      poaStored,
+      certStored,
+      avatarStored,
+    ] = await Promise.all([
+      externalizeIfDataUri({
+        value: kycSelfieUrl,
+        ownerUserId: targetUser.id,
+        documentType: "selfie",
+        captureSource: kycSelfieSource || null,
+      }),
+      externalizeIfDataUri({
+        value: kycIdDocumentUrl,
+        ownerUserId: targetUser.id,
+        documentType: "id_front",
+      }),
+      externalizeIfDataUri({
+        value: kycIdBackUrl ?? undefined,
+        ownerUserId: targetUser.id,
+        documentType: "id_back",
+      }),
+      externalizeIfDataUri({
+        value: kycProofOfAddressUrl ?? undefined,
+        ownerUserId: targetUser.id,
+        documentType: "proof_of_address",
+      }),
+      externalizeIfDataUri({
+        value: tradeCertificateUrl ?? undefined,
+        ownerUserId: targetUser.id,
+        documentType: "trade_certificate",
+      }),
+      externalizeIfDataUri({
+        value: profileImage,
+        ownerUserId: targetUser.id,
+        documentType: "avatar",
+      }),
+    ]);
 
-    if (
-      isKycStep &&
-      (!ninNumber ||
-        !bankName ||
-        !bankAccountNumber ||
-        !effectiveSelfieUrl ||
-        !effectiveIdDocUrl)
-    ) {
+    if (!selfieStored.ok) {
       return NextResponse.json(
-        {
-          error:
-            "11-digit NIN, settlement bank name, 10-digit NUBAN account number, live KYC selfie URL (kycSelfieUrl), and government ID document URL (kycIdDocumentUrl) are required for KYC submission.",
-          code: "MISSING_KYC_FIELDS",
-        },
-        { status: 400 }
+        { error: selfieStored.error, code: "UPLOAD_REJECTED" },
+        { status: selfieStored.status }
       );
+    }
+    if (!idFrontStored.ok) {
+      return NextResponse.json(
+        { error: idFrontStored.error, code: "UPLOAD_REJECTED" },
+        { status: idFrontStored.status }
+      );
+    }
+    if (!idBackStored.ok) {
+      return NextResponse.json(
+        { error: idBackStored.error, code: "UPLOAD_REJECTED" },
+        { status: idBackStored.status }
+      );
+    }
+    if (!poaStored.ok) {
+      return NextResponse.json(
+        { error: poaStored.error, code: "UPLOAD_REJECTED" },
+        { status: poaStored.status }
+      );
+    }
+    if (!certStored.ok) {
+      return NextResponse.json(
+        { error: certStored.error, code: "UPLOAD_REJECTED" },
+        { status: certStored.status }
+      );
+    }
+    if (!avatarStored.ok) {
+      return NextResponse.json(
+        { error: avatarStored.error, code: "UPLOAD_REJECTED" },
+        { status: avatarStored.status }
+      );
+    }
+
+    // Externalize portfolio images if passed as data URIs
+    let resolvedPortfolioImages = existingArtisan?.portfolioImages || [];
+    if (Array.isArray(portfolioImages) && portfolioImages.length > 0) {
+      const processedPortfolio: string[] = [];
+      for (const img of portfolioImages.slice(0, 8)) {
+        const stored = await externalizeIfDataUri({
+          value: img,
+          ownerUserId: targetUser.id,
+          documentType: "portfolio",
+        });
+        if (!stored.ok) {
+          return NextResponse.json(
+            { error: stored.error, code: "UPLOAD_REJECTED" },
+            { status: stored.status }
+          );
+        }
+        if (stored.url) processedPortfolio.push(stored.url);
+      }
+      resolvedPortfolioImages = processedPortfolio;
+    }
+
+    const effectiveSelfieUrl =
+      selfieStored.url || existingArtisan?.kycSelfieUrl || null;
+    const effectiveIdDocUrl =
+      idFrontStored.url || existingArtisan?.kycIdDocumentUrl || null;
+    const effectiveIdBackUrl =
+      idBackStored.url ?? existingArtisan?.kycIdBackUrl ?? null;
+    const effectivePoaUrl =
+      poaStored.url ?? existingArtisan?.kycProofOfAddressUrl ?? null;
+    const effectiveCertUrl =
+      certStored.url ?? existingArtisan?.tradeCertificateUrl ?? null;
+
+    const effectiveBankName =
+      bankName?.trim() || existingArtisan?.bankName || null;
+    const effectiveBankNumber =
+      bankAccountNumber?.trim() || existingArtisan?.bankAccountNumber || null;
+    const effectiveBankAccountName =
+      bankAccountName?.trim() ||
+      existingArtisan?.bankAccountName ||
+      resolvedName;
+
+    const effectiveGuarantorName =
+      guarantorName?.trim() || existingArtisan?.guarantorName || null;
+    const effectiveGuarantorPhone =
+      normalizePhoneE164(guarantorPhone) ||
+      existingArtisan?.guarantorPhone ||
+      null;
+    const effectiveGuarantorRelationship =
+      guarantorRelationship?.trim() ||
+      existingArtisan?.guarantorRelationship ||
+      null;
+
+    const effectiveTermsAcceptedAt =
+      termsAccepted === true
+        ? new Date()
+        : existingArtisan?.termsAcceptedAt || null;
+
+    // Validate full KYC completeness before allowing submission to Admin review queue
+    if (isKycStep) {
+      const hasNinAlready = hasArtisanNin(existingArtisan);
+      if (!ninNumber && !hasNinAlready) {
+        return NextResponse.json(
+          {
+            error: "Your 11-digit National Identification Number (NIN) is required.",
+            code: "MISSING_KYC_FIELDS",
+          },
+          { status: 400 }
+        );
+      }
+      if (!effectiveSelfieUrl || !effectiveIdDocUrl) {
+        return NextResponse.json(
+          {
+            error:
+              "Both a clear live KYC selfie and a valid government ID photo are required.",
+            code: "MISSING_KYC_FIELDS",
+          },
+          { status: 400 }
+        );
+      }
+      if (!effectiveBankName || !effectiveBankNumber) {
+        return NextResponse.json(
+          {
+            error:
+              "Your settlement bank name and 10-digit NUBAN account number are required.",
+            code: "MISSING_KYC_FIELDS",
+          },
+          { status: 400 }
+        );
+      }
+      if (isPlaceholderPhone(resolvedPhone)) {
+        return NextResponse.json(
+          {
+            error: "A valid personal phone number is required before submitting KYC.",
+            code: "MISSING_PHONE",
+          },
+          { status: 400 }
+        );
+      }
+      if (!effectiveGuarantorName || !effectiveGuarantorPhone) {
+        return NextResponse.json(
+          {
+            error:
+              "An emergency contact / guarantor name and valid phone number are required for partner safety verification.",
+            code: "MISSING_GUARANTOR",
+          },
+          { status: 400 }
+        );
+      }
+      if (!effectiveTermsAcceptedAt && termsAccepted !== true) {
+        return NextResponse.json(
+          {
+            error:
+              "You must accept the Skilled4U Partner Terms, Code of Conduct, and 90/10 Escrow Policy.",
+            code: "TERMS_NOT_ACCEPTED",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     // Encrypt NIN with AES-256-GCM & compute HMAC-SHA256 blind index to prevent duplicate NINs across accounts
@@ -168,6 +444,27 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const now = new Date();
+    let nextKycStatus: string;
+    if (previousCanonicalStatus === "verified" && !isKycStep) {
+      nextKycStatus = "verified";
+    } else if (isKycStep) {
+      nextKycStatus = "pending_review";
+    } else if (
+      previousCanonicalStatus === "pending_review" ||
+      previousCanonicalStatus === "under_review" ||
+      previousCanonicalStatus === "resubmission_required" ||
+      previousCanonicalStatus === "reverification_required"
+    ) {
+      nextKycStatus = previousCanonicalStatus;
+    } else {
+      nextKycStatus = "draft";
+    }
+
+    const nextSubmissionCount = isKycStep
+      ? currentAttempts + 1
+      : currentAttempts;
+
     let artisanProfile = existingArtisan || null;
 
     if (!artisanProfile) {
@@ -189,22 +486,21 @@ export async function POST(req: NextRequest) {
           categoryId: categoryId || null,
           serviceKey:
             serviceKey ||
-            resolvedTrade.toLowerCase().split(" ")[0] ||
+            (resolvedTrade
+              ? resolvedTrade.toLowerCase().split(" ")[0]
+              : "general") ||
             "general",
-          profileImage: "/images/landing/audience-artisan.svg",
+          profileImage:
+            avatarStored.url ||
+            targetUser.image ||
+            "/images/landing/audience-artisan.svg",
           hourlyRate: formattedRate,
           hourlyRateNumeric: rateNum,
-          about:
-            about ||
-            `Verified ${resolvedTrade} specialist serving ${resolvedCity}.`,
-          skills:
-            Array.isArray(skills) && skills.length > 0
-              ? skills
-              : [resolvedTrade, "Diagnostics & Repair", "Safety Certified"],
-          portfolioImages:
-            Array.isArray(portfolioImages) && portfolioImages.length > 0
-              ? portfolioImages
-              : ["/images/landing/audience-artisan.svg"],
+          about: about || "",
+          skills: Array.isArray(skills) ? skills : [],
+          portfolioImages: resolvedPortfolioImages,
+          yearsOfExperience: yearsOfExperience || null,
+          serviceRadiusKm: serviceRadiusKm || 10,
           rating: 5.0,
           reviewsCount: 0,
           completedJobs: 0,
@@ -213,49 +509,64 @@ export async function POST(req: NextRequest) {
           address: resolvedAddress,
           latitude: typeof latitude === "number" ? latitude : 9.0765,
           longitude: typeof longitude === "number" ? longitude : 7.3986,
-          isOnline: true,
-          kycStatus: "pending",
+          // NEVER default unverified artisans online!
+          isOnline: false,
+          kycStatus: nextKycStatus,
           ninNumber: ninPrepared ? ninPrepared.ninMasked : null,
           ninEncrypted: ninPrepared ? ninPrepared.ninEncrypted : null,
           ninHash: ninPrepared ? ninPrepared.ninHash : null,
           kycSelfieUrl: effectiveSelfieUrl,
+          kycSelfieSource: kycSelfieSource || null,
           kycIdDocumentUrl: effectiveIdDocUrl,
+          kycIdBackUrl: effectiveIdBackUrl,
           kycIdType: isKycStep ? kycIdType : null,
+          kycProofOfAddressUrl: effectivePoaUrl,
+          tradeCertificateUrl: effectiveCertUrl,
           kycRejectionReason: null,
-          bankName: bankName || null,
-          bankAccountNumber: bankAccountNumber || null,
-          bankAccountName: bankAccountName || resolvedName,
+          kycRejectedFields: [],
+          kycSubmissionCount: nextSubmissionCount,
+          kycSubmittedAt: isKycStep ? now : null,
+          guarantorName: effectiveGuarantorName,
+          guarantorPhone: effectiveGuarantorPhone,
+          guarantorRelationship: effectiveGuarantorRelationship,
+          termsAcceptedAt: effectiveTermsAcceptedAt,
+          termsVersion: effectiveTermsAcceptedAt
+            ? termsVersion || CURRENT_TERMS_VERSION
+            : null,
+          bankName: effectiveBankName,
+          bankAccountNumber: effectiveBankNumber,
+          bankAccountName: effectiveBankAccountName,
+          bankVerified: false,
         })
         .returning();
 
       artisanProfile = created;
     } else {
-      // If artisan is re-submitting KYC after a previous rejection, transition kycStatus from "rejected" -> "pending"
-      const nextKycStatus =
-        isKycStep && artisanProfile.kycStatus === "rejected"
-          ? "pending"
-          : artisanProfile.kycStatus === "verified"
-            ? "verified"
-            : "pending";
-
       const [updated] = await db
         .update(artisans)
         .set({
           userId: targetUser.id,
           name: resolvedName,
-          phone: resolvedPhone,
-          trade: resolvedTrade,
+          ...(resolvedPhone ? { phone: resolvedPhone } : {}),
+          ...(resolvedTrade ? { trade: resolvedTrade } : {}),
           ...(categoryId !== undefined ? { categoryId } : {}),
-          ...(serviceKey ? { serviceKey } : {}),
+          ...(serviceKey
+            ? { serviceKey }
+            : resolvedTrade
+              ? { serviceKey: resolvedTrade.toLowerCase().split(" ")[0] || "general" }
+              : {}),
+          ...(avatarStored.url ? { profileImage: avatarStored.url } : {}),
           hourlyRate: formattedRate,
           hourlyRateNumeric: rateNum,
-          ...(about ? { about } : {}),
+          ...(about !== undefined ? { about } : {}),
           ...(Array.isArray(skills) && skills.length > 0 ? { skills } : {}),
-          ...(Array.isArray(portfolioImages) && portfolioImages.length > 0
-            ? { portfolioImages }
+          ...(resolvedPortfolioImages.length > 0
+            ? { portfolioImages: resolvedPortfolioImages }
             : {}),
+          ...(yearsOfExperience !== undefined ? { yearsOfExperience } : {}),
+          ...(serviceRadiusKm !== undefined ? { serviceRadiusKm } : {}),
           city: resolvedCity,
-          address: resolvedAddress,
+          ...(resolvedAddress ? { address: resolvedAddress } : {}),
           ...(typeof latitude === "number" ? { latitude } : {}),
           ...(typeof longitude === "number" ? { longitude } : {}),
           ...(ninPrepared
@@ -266,18 +577,53 @@ export async function POST(req: NextRequest) {
               }
             : {}),
           ...(effectiveSelfieUrl ? { kycSelfieUrl: effectiveSelfieUrl } : {}),
+          ...(kycSelfieSource ? { kycSelfieSource } : {}),
           ...(effectiveIdDocUrl
             ? { kycIdDocumentUrl: effectiveIdDocUrl }
             : {}),
-          ...(isKycStep ? { kycIdType, kycRejectionReason: null } : {}),
-          ...(bankName ? { bankName: String(bankName).trim() } : {}),
-          ...(bankAccountNumber
-            ? { bankAccountNumber: String(bankAccountNumber).trim() }
+          ...(effectiveIdBackUrl !== null
+            ? { kycIdBackUrl: effectiveIdBackUrl }
             : {}),
-          bankAccountName:
-            bankAccountName || artisanProfile.bankAccountName || resolvedName,
+          ...(effectivePoaUrl !== null
+            ? { kycProofOfAddressUrl: effectivePoaUrl }
+            : {}),
+          ...(effectiveCertUrl !== null
+            ? { tradeCertificateUrl: effectiveCertUrl }
+            : {}),
+          ...(effectiveGuarantorName
+            ? { guarantorName: effectiveGuarantorName }
+            : {}),
+          ...(effectiveGuarantorPhone
+            ? { guarantorPhone: effectiveGuarantorPhone }
+            : {}),
+          ...(effectiveGuarantorRelationship
+            ? { guarantorRelationship: effectiveGuarantorRelationship }
+            : {}),
+          ...(effectiveTermsAcceptedAt
+            ? {
+                termsAcceptedAt: effectiveTermsAcceptedAt,
+                termsVersion: termsVersion || CURRENT_TERMS_VERSION,
+              }
+            : {}),
+          ...(effectiveBankName ? { bankName: effectiveBankName } : {}),
+          ...(effectiveBankNumber
+            ? { bankAccountNumber: effectiveBankNumber }
+            : {}),
+          bankAccountName: effectiveBankAccountName,
+          ...(isKycStep
+            ? {
+                kycIdType,
+                kycRejectionReason: null,
+                kycRejectedFields: [],
+                kycSubmittedAt: now,
+                kycSubmissionCount: nextSubmissionCount,
+                kycClaimedBy: null,
+                kycClaimedAt: null,
+                isOnline: false,
+              }
+            : {}),
           kycStatus: nextKycStatus,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(eq(artisans.id, artisanProfile.id))
         .returning();
@@ -285,84 +631,96 @@ export async function POST(req: NextRequest) {
       artisanProfile = updated;
     }
 
-    const isKycSubmitted =
-      isKycStep ||
-      Boolean(
-        (artisanProfile.ninEncrypted || artisanProfile.ninNumber) &&
-          artisanProfile.bankAccountNumber
-      );
+    const stepNumberMap: Record<string, number> = {
+      personal_trade: 2,
+      location: 3,
+      skills_portfolio: 3,
+      trade_profile: 3,
+      kyc_submission: 4,
+      complete_all: 4,
+    };
 
     const nextOnboardingStatus =
-      artisanProfile.kycStatus === "verified"
+      nextKycStatus === "verified"
         ? "completed"
-        : artisanProfile.kycStatus === "rejected"
+        : nextKycStatus === "resubmission_required"
           ? "kyc_rejected"
-          : isKycSubmitted
+          : nextKycStatus === "pending_review" || nextKycStatus === "under_review"
             ? "pending_kyc"
             : "in_progress";
     const nextOnboardingStep =
-      artisanProfile.kycStatus === "verified"
+      nextKycStatus === "verified"
         ? 5
-        : isKycSubmitted
-          ? 4
-          : 3;
+        : Math.max(targetUser.onboardingStep || 1, stepNumberMap[step] || 3);
 
     const [updatedUser] = await db
       .update(userTable)
       .set({
         name: resolvedName,
-        phone: resolvedPhone,
+        ...(resolvedPhone ? { phone: resolvedPhone } : {}),
         city: resolvedCity,
-        address: resolvedAddress,
+        ...(resolvedAddress ? { address: resolvedAddress } : {}),
+        ...(avatarStored.url ? { image: avatarStored.url } : {}),
         role: "artisan",
         onboardingStatus: nextOnboardingStatus,
         onboardingStep: nextOnboardingStep,
-        accountStatus:
-          artisanProfile.kycStatus === "verified" ? "verified" : "pending",
-        updatedAt: new Date(),
+        accountStatus: nextKycStatus === "verified" ? "verified" : "pending",
+        updatedAt: now,
       })
       .where(eq(userTable.id, targetUser.id))
       .returning();
 
-    let welcomeEmailSent = false;
-    if (isKycStep || !existingArtisan) {
-      const emailRes = await sendWelcomeOnboardingEmail({
-        to: updatedUser.email,
-        name: updatedUser.name,
-        role: "artisan",
-        city: resolvedCity,
-        trade: resolvedTrade,
+    // When KYC is submitted or re-submitted, record immutable audit history + notify Admins & Artisan!
+    let adminNotified = false;
+    if (isKycStep && artisanProfile) {
+      await recordKycReviewHistory({
+        artisanId: artisanProfile.id,
+        attemptNumber: nextSubmissionCount,
+        action: isResubmission ? "resubmitted" : "submitted",
+        actorUserId: caller.id,
+        actorEmail: caller.email,
       });
-      welcomeEmailSent = emailRes.success;
+
+      await notifyAdminsOfKycSubmission({
+        artisan: artisanProfile,
+        isResubmission,
+        attemptNumber: nextSubmissionCount,
+      });
+      adminNotified = true;
     }
 
-    // Never expose raw AES-256-GCM ciphertext or blind-index hash in API responses
     const safeArtisanProfile = {
       ...artisanProfile,
       ninEncrypted: null,
       ninHash: null,
     };
 
+    const onboardingChecklist = buildOnboardingChecklist(
+      updatedUser,
+      artisanProfile
+    );
+
     return NextResponse.json({
       data: {
         user: updatedUser,
         artisanProfile: safeArtisanProfile,
+        onboardingChecklist,
         onboarding: {
           role: "artisan",
           status: nextOnboardingStatus,
           step: nextOnboardingStep,
-          kycStatus: artisanProfile.kycStatus,
+          kycStatus: nextKycStatus,
           kycDocumentsUploaded: Boolean(
             artisanProfile.kycSelfieUrl && artisanProfile.kycIdDocumentUrl
           ),
           nextStep:
-            nextOnboardingStatus === "completed"
+            nextKycStatus === "verified"
               ? "ready_for_dispatch"
-              : isKycSubmitted
+              : isKycStep
                 ? "awaiting_admin_kyc_verification"
                 : "submit_nin_and_nuban_kyc",
         },
-        welcomeEmailSent,
+        adminNotified,
       },
     });
   } catch (error) {

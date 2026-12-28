@@ -3,6 +3,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ArtisanRow, UserRow } from "@/db/schema";
+import {
+  isArtisanInReviewQueue,
+  resolveCanonicalKycStatus,
+} from "@/lib/kyc-lifecycle";
 import type {
   AdminAccountStatus,
   AdminFormValues,
@@ -161,9 +165,16 @@ export function useArtisansKyc(
   const counts = useMemo(
     () => ({
       all: artisans.length,
-      verified: artisans.filter((a) => a.kycStatus === "verified").length,
-      pending: artisans.filter((a) => a.kycStatus === "pending").length,
-      rejected: artisans.filter((a) => a.kycStatus === "rejected").length,
+      verified: artisans.filter(
+        (a) => resolveCanonicalKycStatus(a) === "verified"
+      ).length,
+      pending: artisans.filter((a) => isArtisanInReviewQueue(a)).length,
+      rejected: artisans.filter((a) => {
+        const st = resolveCanonicalKycStatus(a);
+        return (
+          st === "resubmission_required" || st === "permanently_rejected"
+        );
+      }).length,
     }),
     [artisans]
   );
@@ -957,15 +968,24 @@ export function useArtisansKyc(
     ): Promise<ActionResult> => {
       setSaving(true);
       try {
+        const needsReason =
+          values.kycStatus === "resubmission_required" ||
+          values.kycStatus === "reverification_required" ||
+          values.kycStatus === "permanently_rejected" ||
+          values.kycStatus === "rejected";
+
         const payload: Record<string, unknown> = {
           id,
           kycStatus: values.kycStatus,
           bankName: values.bankName,
           bankAccountNumber: values.bankAccountNumber,
-          kycRejectionReason:
-            values.kycStatus === "rejected"
-              ? values.kycRejectionReason
-              : undefined,
+          kycRejectionReason: needsReason
+            ? values.kycRejectionReason
+            : undefined,
+          kycRejectedFields: needsReason
+            ? values.kycRejectedFields
+            : undefined,
+          internalNotes: values.internalNotes || undefined,
         };
         const cleanNin = values.ninNumber.replace(/\D/g, "");
         if (cleanNin.length === 11) {
@@ -991,7 +1011,7 @@ export function useArtisansKyc(
         router.refresh();
         return {
           ok: true,
-          message: `Artisan KYC marked as ${values.kycStatus}`,
+          message: `Artisan KYC updated to ${values.kycStatus.replaceAll("_", " ")} (artisan notified)`,
         };
       } catch (err) {
         return {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
+import { normalizePhoneE164 } from "@/lib/kyc-lifecycle";
 import { protectMutationApi } from "@/lib/arcjet";
 import { customerOnboardingSchema } from "@/lib/validators/auth";
 import { db } from "@/db";
@@ -46,9 +47,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (!isAdmin && !targetUser.emailVerified) {
+      return NextResponse.json(
+        {
+          error: "Please verify your email address with the 6-digit OTP before completing setup.",
+          code: "EMAIL_NOT_VERIFIED",
+        },
+        { status: 403 }
+      );
+    }
+
+    const normalizedPhone = normalizePhoneE164(body.phone || targetUser.phone);
     const parsed = customerOnboardingSchema.safeParse({
       name: body.name || targetUser.name,
-      phone: body.phone || targetUser.phone || "+234 803 000 0000",
+      phone: normalizedPhone || "",
       city: body.city || targetUser.city || "Abuja (Wuse II)",
       address: body.address || targetUser.address,
     });

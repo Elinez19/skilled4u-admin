@@ -952,7 +952,7 @@ export async function sendWelcomeOnboardingEmail({
 export const sendWelcomeEmail = sendWelcomeOnboardingEmail;
 
 /**
- * 5. Artisan KYC Status Notification Email (Verified / Rejected / Pending)
+ * 5. Artisan KYC Status Notification Email (Verified / Action Needed / Permanently Rejected / Re-verification)
  */
 export async function sendArtisanKycStatusEmail({
   to,
@@ -960,87 +960,147 @@ export async function sendArtisanKycStatusEmail({
   trade,
   kycStatus,
   note,
+  rejectedFields = [],
 }: {
   to: string;
   name: string;
   trade: string;
-  kycStatus: "verified" | "pending" | "rejected";
+  kycStatus:
+    | "verified"
+    | "pending"
+    | "pending_review"
+    | "under_review"
+    | "rejected"
+    | "resubmission_required"
+    | "permanently_rejected"
+    | "reverification_required"
+    | "not_submitted"
+    | "draft"
+    | "suspended";
   note?: string;
+  rejectedFields?: string[];
 }) {
   const isVerified = kycStatus === "verified";
-  const isRejected = kycStatus === "rejected";
+  const isActionNeeded =
+    kycStatus === "resubmission_required" || kycStatus === "rejected";
+  const isPermanentReject = kycStatus === "permanently_rejected";
+  const isReverify = kycStatus === "reverification_required";
 
   const subject = isVerified
-    ? "Your Skilled4U Artisan KYC is Approved — Dispatch & Payouts Active"
-    : isRejected
-      ? "Action Required: Skilled4U Artisan KYC Verification Update"
-      : "Skilled4U Artisan KYC Under Review";
+    ? "Your Skilled4U Artisan KYC is Approved — Go Online & Start Earning"
+    : isActionNeeded
+      ? "Action Required: Update Your Skilled4U Artisan Verification"
+      : isPermanentReject
+        ? "Skilled4U Artisan Application Decision"
+        : isReverify
+          ? "Re-Verification Required for Your Skilled4U Artisan Account"
+          : "Skilled4U Artisan KYC Under Review";
 
   const headline = isVerified
-    ? "KYC Approved: You Are Live for Dispatch!"
-    : isRejected
-      ? "KYC Update: Additional Verification Needed"
-      : "Your KYC Credentials Are in Review";
+    ? "You're Approved! Ready to Go Online"
+    : isActionNeeded
+      ? "Action Needed on Your Application"
+      : isPermanentReject
+        ? "Application Could Not Be Approved"
+        : isReverify
+          ? "Re-Verification Required"
+          : "Your Application Is Under Review";
 
   const subheadline = isVerified
-    ? `Congratulations ${name}! Your 11-digit NIN and NUBAN settlement account have been verified by our Trust & Safety desk.`
-    : isRejected
-      ? `Our Trust & KYC team reviewed your submission for ${trade} and requires a quick update before activating live dispatch.`
-      : `Our Trust & KYC team has received your identity and bank credentials and is completing verification.`;
+    ? `Congratulations ${name}! Your identity, NIN, and NUBAN settlement account are verified by Skilled4U Trust & Safety.`
+    : isActionNeeded
+      ? `Our Trust & KYC team reviewed your ${trade} application and needs a quick update before activating your account.`
+      : isPermanentReject
+        ? `Thank you for applying to Skilled4U Pros. After review, we are unable to activate your artisan account at this time.`
+        : isReverify
+          ? `Your online availability is temporarily paused while we confirm updated verification details on your account.`
+          : `Our Trust & KYC team has received your credentials and is completing verification.`;
+
+  const rejectedFieldsHtml =
+    rejectedFields.length > 0
+      ? `<div style="margin-top:10px;">
+          <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;color:#92400e;display:block;margin-bottom:4px;">Items to Fix:</strong>
+          <ul style="margin:0;padding-left:18px;color:#78350f;line-height:1.65;">
+            ${rejectedFields.map((f) => `<li><strong>${escapeHtml(f)}</strong></li>`).join("")}
+          </ul>
+        </div>`
+      : "";
 
   const statusBodyHtml = isVerified
     ? `
       <p style="margin:0 0 16px;">Hello <strong>${escapeHtml(name)}</strong> (<strong>${escapeHtml(trade)}</strong>),</p>
       <p style="margin:0 0 20px;color:#3b4e7a;">
-        Great news! Our Trust &amp; Safety team has verified your <strong>11-digit NIN</strong>, live selfie, and <strong>NUBAN settlement bank account</strong>. Your Artisan Pro profile now carries the <strong>Verified Pro Badge</strong>.
+        Great news! Our Trust &amp; Safety team has verified your <strong>11-digit NIN</strong>, live selfie, government ID, and <strong>NUBAN settlement bank account</strong>. Your Artisan Pro profile now carries the <strong>Verified Pro Badge</strong>.
       </p>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#ecfdf5;border:2px solid #6ee7b7;border-radius:18px;padding:18px 20px;margin-bottom:18px;">
         <tr>
           <td style="font-size:13px;color:#065f46;">
-            <strong style="font-size:14px;display:block;margin-bottom:8px;">&#9989; Unlocked on Your Artisan Account:</strong>
+            <strong style="font-size:14px;display:block;margin-bottom:8px;">&#9989; Now Unlocked on Your Artisan Account:</strong>
             <ul style="margin:0;padding-left:18px;line-height:1.7;">
-              <li><strong>Live Customer Job Dispatches</strong> in your neighbourhood</li>
-              <li><strong>90% Instant Escrow Payouts</strong> settled directly to your NUBAN account</li>
-              <li><strong>NIN-Verified Shield</strong> displayed on your public artisan card</li>
+              <li><strong>Go Online for Dispatch</strong> and appear in nearby customer searches</li>
+              <li><strong>Accept Verified Jobs</strong> with 90/10 escrow protection</li>
+              <li><strong>Instant NUBAN Payouts</strong> settled directly to your verified bank account</li>
             </ul>
           </td>
         </tr>
       </table>
     `
-    : isRejected
+    : isActionNeeded || isReverify
       ? `
       <p style="margin:0 0 16px;">Hello <strong>${escapeHtml(name)}</strong> (<strong>${escapeHtml(trade)}</strong>),</p>
       <p style="margin:0 0 18px;color:#3b4e7a;">
-        We were unable to complete verification for your submitted KYC documents. Please review the moderator feedback below and re-submit clear credentials in the Skilled4U Artisan App:
+        ${
+          isReverify
+            ? "To protect your account and customer safety, we need you to re-verify the details noted below before going back online:"
+            : "We were unable to complete verification for your submitted documents. Review the exact items flagged below and re-submit in the Skilled4U app:"
+        }
       </p>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fffbeb;border:2px solid #fcd34d;border-radius:18px;padding:18px 20px;margin-bottom:18px;">
         <tr>
           <td style="font-size:13px;color:#92400e;">
             <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.06em;display:block;margin-bottom:6px;">&#9888; KYC Moderator Feedback:</strong>
             <div style="font-size:14px;font-weight:700;color:#78350f;">
-              ${escapeHtml(note || "Please open the Skilled4U Artisan mobile app and re-upload a clear live selfie and unblurred government ID / NIN slip.")}
+              ${escapeHtml(note || "Please open the Skilled4U app and re-upload clear, unblurred verification documents.")}
             </div>
+            ${rejectedFieldsHtml}
           </td>
         </tr>
       </table>
     `
-      : `
+      : isPermanentReject
+        ? `
+      <p style="margin:0 0 16px;">Hello <strong>${escapeHtml(name)}</strong>,</p>
+      <p style="margin:0 0 18px;color:#3b4e7a;">
+        After careful review by our Trust &amp; Safety team, your Artisan Pro application could not be approved.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fef2f2;border:2px solid #fecaca;border-radius:18px;padding:18px 20px;margin-bottom:18px;">
+        <tr>
+          <td style="font-size:13px;color:#991b1b;">
+            <strong>Reason:</strong> ${escapeHtml(note || "Submitted verification credentials did not meet Skilled4U Trust & Safety requirements.")}
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0;font-size:13px;color:#3b4e7a;">
+        If you believe this decision was made in error, reply to this email or contact <a href="mailto:support@skilled4u.ng" style="color:#0e46f5;font-weight:700;">support@skilled4u.ng</a> with your appeal details.
+      </p>
+    `
+        : `
       <p style="margin:0 0 16px;">Hello <strong>${escapeHtml(name)}</strong> (<strong>${escapeHtml(trade)}</strong>),</p>
       <p style="margin:0 0 16px;color:#3b4e7a;">
-        Your 11-digit NIN, live selfie, government ID document, and NUBAN bank details are currently queued for verification by our operations team. We will notify you by email as soon as your dispatch status is activated.
+        Your 11-digit NIN, live selfie, government ID document, guarantor contact, and NUBAN bank details are queued for verification by our operations team. We will notify you as soon as review is complete.
       </p>
     `;
 
   const html = wrapBrandedHtml({
-    badge: `KYC Status · ${kycStatus.toUpperCase()}`,
+    badge: `KYC Status · ${kycStatus.replaceAll("_", " ").toUpperCase()}`,
     headline,
     subheadline,
     preheader: `${headline} — Skilled4U Artisan Pro KYC update for ${name}.`,
-    headerTone: isVerified ? "emerald" : isRejected ? "amber" : "blue",
+    headerTone: isVerified ? "emerald" : isActionNeeded || isPermanentReject || isReverify ? "amber" : "blue",
     ctaLabel: isVerified
-      ? "View Your Live Artisan Profile"
-      : isRejected
-        ? "Update KYC Credentials"
+      ? "Open Artisan Dashboard"
+      : isActionNeeded || isReverify
+        ? "Fix & Re-Submit in App"
         : "Visit Skilled4U Portal",
     ctaUrl: `${APP_BASE_URL}/artisans`,
     bodyHtml: statusBodyHtml,
@@ -1050,9 +1110,168 @@ export async function sendArtisanKycStatusEmail({
     to,
     subject,
     templateType: "kyc_status",
-    text: `Hello ${name} (${trade}), your Skilled4U KYC status is now: ${kycStatus.toUpperCase()}. ${note || ""}`,
+    text: `Hello ${name} (${trade}), your Skilled4U KYC status is now: ${kycStatus.toUpperCase()}. ${rejectedFields.length ? `Items to fix: ${rejectedFields.join(", ")}. ` : ""}${note || ""}`,
     html,
-    metadata: { trade, kycStatus, note },
+    metadata: { trade, kycStatus, note, rejectedFields },
+  });
+}
+
+/**
+ * 5b. Artisan Application Submitted / Re-submitted Confirmation Email
+ */
+export async function sendArtisanApplicationReceivedEmail({
+  to,
+  name,
+  trade,
+  city,
+  isResubmission,
+  attemptNumber,
+}: {
+  to: string;
+  name: string;
+  trade: string;
+  city: string;
+  isResubmission: boolean;
+  attemptNumber: number;
+}) {
+  const headline = isResubmission
+    ? "Updated Verification Documents Received"
+    : "We Received Your Artisan Application!";
+  const subject = isResubmission
+    ? `Skilled4U: Updated KYC Received (Attempt #${attemptNumber})`
+    : "Skilled4U: Your Artisan Application Is Under Review";
+
+  const html = wrapBrandedHtml({
+    badge: isResubmission ? `KYC Re-Submission #${attemptNumber}` : "Application Under Review",
+    headline,
+    subheadline: `Our Trust & Safety team is verifying your ${trade} profile in ${city}. Most applications are reviewed within 24 hours.`,
+    preheader: `${headline} — Expected review time: within 24 hours.`,
+    headerTone: "blue",
+    ctaLabel: "Check Application Status",
+    ctaUrl: `${APP_BASE_URL}/artisans`,
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hello <strong>${escapeHtml(name)}</strong>,</p>
+      <p style="margin:0 0 18px;color:#3b4e7a;">
+        Thank you for submitting your identity documents, emergency contact, and NUBAN payout details for <strong>${escapeHtml(trade)}</strong> in <strong>${escapeHtml(city)}</strong>.
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f6f9ff;border:1.5px solid #dbe8ff;border-radius:16px;padding:16px 20px;margin-bottom:16px;">
+        <tr>
+          <td style="font-size:13px;color:#3b4e7a;">
+            <strong style="color:#05113d;display:block;margin-bottom:6px;">What happens next:</strong>
+            <ul style="margin:0;padding-left:18px;line-height:1.7;">
+              <li>Our KYC moderators check your NIN, live selfie, government ID, and payout account.</li>
+              <li>While pending review, your profile stays offline and hidden from customers.</li>
+              <li>You will receive an email and in-app alert the moment your application is approved or if any photo needs a quick update.</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    `,
+  });
+
+  return sendAndLogEmail({
+    to,
+    subject,
+    templateType: "kyc_status",
+    text: `Hello ${name}, we received your ${isResubmission ? "updated " : ""}Skilled4U Artisan KYC application for ${trade} in ${city}. Reviews usually complete within 24 hours.`,
+    html,
+    metadata: { trade, city, isResubmission, attemptNumber },
+  });
+}
+
+/**
+ * 5c. Admin Alert Email when an Artisan Submits or Re-Submits KYC for Approval
+ */
+export async function sendAdminNewKycSubmissionEmail({
+  to,
+  adminName,
+  artisanId,
+  artisanName,
+  artisanEmail,
+  artisanPhone,
+  trade,
+  city,
+  isResubmission,
+  attemptNumber,
+}: {
+  to: string;
+  adminName: string;
+  artisanId: string;
+  artisanName: string;
+  artisanEmail: string;
+  artisanPhone: string;
+  trade: string;
+  city: string;
+  isResubmission: boolean;
+  attemptNumber: number;
+}) {
+  const reviewUrl = `${APP_BASE_URL}/admin/artisans?review=${encodeURIComponent(artisanId)}`;
+  const badge = isResubmission
+    ? `KYC Re-Submission #${attemptNumber}`
+    : "New Artisan KYC Application";
+  const headline = isResubmission
+    ? `Re-Review Needed: ${escapeHtml(artisanName)}`
+    : `New Artisan Waiting for Approval`;
+  const subject = isResubmission
+    ? `[Admin KYC] Re-submitted (#${attemptNumber}): ${artisanName} (${trade})`
+    : `[Admin KYC] New Application: ${artisanName} (${trade} · ${city})`;
+
+  const html = wrapBrandedHtml({
+    badge,
+    headline,
+    subheadline: `${artisanName} submitted KYC credentials for ${trade} in ${city} and is waiting in the Admin KYC Review Queue.`,
+    preheader: `${artisanName} (${trade}, ${city}) is ready for KYC verification.`,
+    headerTone: "ink",
+    ctaLabel: "Review Application in Admin Console",
+    ctaUrl: reviewUrl,
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hello <strong>${escapeHtml(adminName || "Admin")}</strong>,</p>
+      <p style="margin:0 0 18px;color:#3b4e7a;">
+        An artisan partner has ${isResubmission ? `re-submitted updated verification documents (attempt #${attemptNumber})` : "completed their application and submitted KYC documents"} for Trust &amp; Safety approval:
+      </p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f6f9ff;border:2px solid #b8d3ff;border-radius:18px;padding:18px 20px;">
+        <tr>
+          <td>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;color:#05113d;">
+              <tr>
+                <td style="padding:4px 0;color:#5b6f9e;width:36%;">Applicant:</td>
+                <td style="padding:4px 0;font-weight:800;">${escapeHtml(artisanName)}</td>
+              </tr>
+              <tr>
+                <td style="padding:4px 0;color:#5b6f9e;">Trade &amp; City:</td>
+                <td style="padding:4px 0;font-weight:800;color:#0e46f5;">${escapeHtml(trade)} · ${escapeHtml(city)}</td>
+              </tr>
+              <tr>
+                <td style="padding:4px 0;color:#5b6f9e;">Contact:</td>
+                <td style="padding:4px 0;font-weight:700;">${escapeHtml(artisanEmail)} · ${escapeHtml(artisanPhone || "—")}</td>
+              </tr>
+              <tr>
+                <td style="padding:4px 0;color:#5b6f9e;">Queue Status:</td>
+                <td style="padding:4px 0;font-weight:800;color:#d97706;">PENDING REVIEW (Attempt #${attemptNumber})</td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+    `,
+    secondaryNoteHtml: `Direct review link: <a href="${reviewUrl}" style="color:#0e46f5;word-break:break-all;">${reviewUrl}</a>`,
+  });
+
+  return sendAndLogEmail({
+    to,
+    subject,
+    templateType: "kyc_status",
+    text: `Admin KYC Alert: ${artisanName} (${trade}, ${city}) ${isResubmission ? `re-submitted KYC (#${attemptNumber})` : "submitted a new Artisan KYC application"}. Review at ${reviewUrl}`,
+    html,
+    metadata: {
+      adminAlert: true,
+      artisanId,
+      artisanEmail,
+      trade,
+      city,
+      isResubmission,
+      attemptNumber,
+    },
   });
 }
 

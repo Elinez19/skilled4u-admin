@@ -4,9 +4,9 @@ export * from "./auth";
 export * from "./bookings";
 export * from "./categories";
 export * from "./emails";
+export * from "./kyc-history";
+export * from "./notifications";
 export * from "./payments";
 export * from "./reviews";
 export * from "./settings";
 export * from "./support";
-
-

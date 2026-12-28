@@ -791,11 +791,15 @@ export async function completeGoogleAuthentication(params: {
       .set({
         emailVerified: true,
         image: existingUser.image || profile.picture || null,
+        // Preserve existing onboarding progress/status; only advance not_started -> in_progress
         onboardingStatus:
           existingUser.onboardingStatus === "not_started"
             ? "in_progress"
             : existingUser.onboardingStatus,
-        onboardingStep: Math.max(existingUser.onboardingStep || 1, 2),
+        onboardingStep:
+          existingUser.onboardingStatus === "not_started"
+            ? 1
+            : existingUser.onboardingStep || 1,
         updatedAt: now,
       })
       .where(eq(userTable.id, existingUser.id))
@@ -819,11 +823,14 @@ export async function completeGoogleAuthentication(params: {
         email,
         emailVerified: true,
         image: profile.picture || null,
+        phone: null,
         role: safeMobileRole,
         city: "Abuja (Wuse II)",
+        address: null,
         onboardingStatus: "in_progress",
-        onboardingStep: 2,
-        accountStatus: "active",
+        onboardingStep: 1,
+        // Artisans start in "pending" standing until Admin KYC approval; customers start "active"
+        accountStatus: safeMobileRole === "artisan" ? "pending" : "active",
         banned: false,
         createdAt: now,
         updatedAt: now,
@@ -839,23 +846,23 @@ export async function completeGoogleAuthentication(params: {
         userId: existingUser.id,
         name: existingUser.name,
         email: existingUser.email,
-        phone: existingUser.phone || "+234 800 000 0000",
-        trade: "General Skilled Specialist",
+        phone: "",
+        trade: "",
         serviceKey: "general",
         profileImage: existingUser.image || "/images/landing/audience-artisan.svg",
         hourlyRate: "₦15,000",
         hourlyRateNumeric: 15000,
-        about: `Verified specialist serving ${resolvedCity}.`,
-        skills: ["Diagnostics & Repair"],
-        portfolioImages: ["/images/landing/audience-artisan.svg"],
+        about: "",
+        skills: [],
+        portfolioImages: [],
         rating: 5.0,
         reviewsCount: 0,
         completedJobs: 0,
         distance: "1.5 km",
         city: resolvedCity,
-        address: resolvedCity,
-        isOnline: true,
-        kycStatus: "pending",
+        address: "",
+        isOnline: false,
+        kycStatus: "not_submitted",
       });
     }
 
