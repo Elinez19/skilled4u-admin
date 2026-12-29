@@ -4,11 +4,11 @@ import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
-  CalendarCheck,
   CheckCircle2,
   CreditCard,
   Lock,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import { AdminDialogModal } from "@/components/admin/ui/admin-dialog-modal";
 import { AdminSearchInput } from "@/components/admin/ui/admin-form-controls";
@@ -49,9 +49,11 @@ export function PaymentsEscrowWorkspace({
     items,
     releasingId,
     verifyingId,
+    reconciling,
     saving,
     handleReleaseEscrow,
     verifyPayment,
+    runReconciliation,
     updateEscrowState,
     deletePayment,
     recordBookingDeposit,
@@ -175,11 +177,22 @@ export function PaymentsEscrowWorkspace({
           icon: <Plus className="h-4 w-4" />,
         }}
         secondaryCta={{
-          label: "Go to Bookings",
-          href: "/admin/bookings",
+          label: reconciling ? "Syncing Bachs..." : "Sync & Reconcile",
+          onClick: async () => {
+            if (reconciling) return;
+            const res = await runReconciliation();
+            if (res.ok) {
+              toast.success("Reconciliation Complete", res.message);
+            } else {
+              toast.error("Reconciliation Failed", res.message);
+            }
+          },
           variant: "secondary",
-          icon: <CalendarCheck className="h-4 w-4" />,
-          trailingArrow: true,
+          icon: (
+            <RefreshCw
+              className={`h-4 w-4 ${reconciling ? "animate-spin" : ""}`}
+            />
+          ),
         }}
       />
 

@@ -19,11 +19,13 @@ export interface UsePaymentsEscrowReturn {
   setItems: React.Dispatch<React.SetStateAction<PaymentRow[]>>;
   releasingId: string | null;
   verifyingId: string | null;
+  reconciling: boolean;
   saving: boolean;
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
   handleReleaseEscrow: (paymentId: string) => Promise<PaymentActionResult>;
   verifyPayment: (paymentId: string) => Promise<PaymentActionResult>;
+  runReconciliation: () => Promise<PaymentActionResult>;
   updateEscrowState: (
     paymentId: string,
     nextEscrow: Exclude<EscrowStateOption, "released">
@@ -51,6 +53,7 @@ export function usePaymentsEscrow(
   const [items, setItems] = useState<PaymentRow[]>(initialPayments);
   const [releasingId, setReleasingId] = useState<string | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [reconciling, setReconciling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
@@ -154,6 +157,33 @@ export function usePaymentsEscrow(
     },
     [notifySaved, router]
   );
+
+  const runReconciliation = useCallback(async (): Promise<PaymentActionResult> => {
+    setReconciling(true);
+    try {
+      const res = await fetch("/api/v1/payments/reconcile", {
+        method: "POST",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = json?.error || "Failed to run Bachs.io reconciliation";
+        notifySaved(`Error: ${msg}`);
+        return { ok: false, message: msg };
+      }
+      router.refresh();
+      const s = json.summary || {};
+      const msg = `Synced ${s.syncedPaymentsCount ?? 0} payment(s), auto-released ${s.autoReleasedCount ?? 0}, expired ${s.expiredBookingsCount ?? 0} hold(s)`;
+      notifySaved(msg);
+      return { ok: true, message: msg };
+    } catch {
+      return {
+        ok: false,
+        message: "Network error while reconciling payments with Bachs.io",
+      };
+    } finally {
+      setReconciling(false);
+    }
+  }, [notifySaved, router]);
 
   const recordBookingDeposit = useCallback(
     async (values: RecordDepositValues): Promise<PaymentActionResult> => {
@@ -399,11 +429,13 @@ export function usePaymentsEscrow(
     setItems,
     releasingId,
     verifyingId,
+    reconciling,
     saving,
     savedBanner,
     notifySaved,
     handleReleaseEscrow,
     verifyPayment,
+    runReconciliation,
     updateEscrowState,
     deletePayment,
     recordBookingDeposit,
