@@ -517,3 +517,207 @@ export async function notifyChatMessageRecipients(params: {
     })
   );
 }
+
+export type BookingNotificationEvent =
+  | "created"
+  | "accepted"
+  | "en_route"
+  | "arrived"
+  | "in_progress"
+  | "completed"
+  | "cancelled"
+  | "expired"
+  | "disputed"
+  | "late_payment_refund";
+
+/**
+ * Dispatches in-app DB + Expo Push notifications for booking lifecycle transitions
+ * to the relevant counterparty (client and/or artisan).
+ */
+export async function notifyBookingLifecycleEvent(params: {
+  event: BookingNotificationEvent;
+  bookingId: string;
+  bookingCode: string;
+  serviceTitle: string;
+  clientUserId: string | null | undefined;
+  clientName: string;
+  artisanUserId: string | null | undefined;
+  artisanName: string;
+  amount: number;
+  reason?: string | null;
+}) {
+  const formattedAmount = `₦${Math.round(params.amount || 0).toLocaleString()}`;
+  const jobs: Array<{
+    userId: string;
+    role: "client" | "artisan";
+    type: string;
+    title: string;
+    body: string;
+    route: string;
+  }> = [];
+
+  if (params.event === "created") {
+    if (params.artisanUserId) {
+      jobs.push({
+        userId: params.artisanUserId,
+        role: "artisan",
+        type: "booking_new_request",
+        title: `New Booking Request (${params.bookingCode})`,
+        body: `${params.clientName} booked "${params.serviceTitle}" (${formattedAmount}). Review and accept now.`,
+        route: "/(tabs)/jobs",
+      });
+    }
+    if (params.clientUserId) {
+      jobs.push({
+        userId: params.clientUserId,
+        role: "client",
+        type: "booking_created",
+        title: `Booking Sent to ${params.artisanName}`,
+        body: `${params.serviceTitle} (${formattedAmount}) is reserved while ${params.artisanName} confirms.`,
+        route: `/booking-tracking/${encodeURIComponent(params.bookingId)}`,
+      });
+    }
+  } else if (params.event === "accepted" && params.clientUserId) {
+    jobs.push({
+      userId: params.clientUserId,
+      role: "client",
+      type: "booking_accepted",
+      title: `${params.artisanName} Accepted Your Booking!`,
+      body: `Your ${params.serviceTitle} booking (${params.bookingCode}) is confirmed.`,
+      route: `/booking-tracking/${encodeURIComponent(params.bookingId)}`,
+    });
+  } else if (params.event === "en_route" && params.clientUserId) {
+    jobs.push({
+      userId: params.clientUserId,
+      role: "client",
+      type: "booking_en_route",
+      title: `${params.artisanName} Is On the Way`,
+      body: `Heading to your location for ${params.serviceTitle}. Keep your Handshake PIN ready.`,
+      route: `/booking-tracking/${encodeURIComponent(params.bookingId)}`,
+    });
+  } else if (params.event === "arrived" && params.clientUserId) {
+    jobs.push({
+      userId: params.clientUserId,
+      role: "client",
+      type: "booking_arrived",
+      title: `${params.artisanName} Has Arrived`,
+      body: `Meet your artisan for ${params.serviceTitle}. Share your Handshake PIN only after work is completed.`,
+      route: `/booking-tracking/${encodeURIComponent(params.bookingId)}`,
+    });
+  } else if (params.event === "in_progress" && params.clientUserId) {
+    jobs.push({
+      userId: params.clientUserId,
+      role: "client",
+      type: "booking_in_progress",
+      title: `Work Started on ${params.serviceTitle}`,
+      body: `${params.artisanName} has started your service job (${params.bookingCode}).`,
+      route: `/booking-tracking/${encodeURIComponent(params.bookingId)}`,
+    });
+  } else if (params.event === "completed") {
+    if (params.clientUserId) {
+      jobs.push({
+        userId: params.clientUserId,
+        role: "client",
+        type: "booking_completed",
+        title: `Job Completed (${params.bookingCode})`,
+        body: `${params.serviceTitle} with ${params.artisanName} is complete. Rate your experience and release escrow.`,
+        route: `/booking/rate?bookingId=${encodeURIComponent(params.bookingId)}`,
+      });
+    }
+    if (params.artisanUserId) {
+      jobs.push({
+        userId: params.artisanUserId,
+        role: "artisan",
+        type: "booking_completed",
+        title: `Job Completed (${params.bookingCode})`,
+        body: `${params.serviceTitle} for ${params.clientName} has been marked completed.`,
+        route: "/(tabs)/jobs",
+      });
+    }
+  } else if (params.event === "cancelled" || params.event === "expired") {
+    const label = params.event === "expired" ? "Expired" : "Cancelled";
+    const suffix = params.reason ? ` Reason: ${params.reason}` : "";
+    if (params.clientUserId) {
+      jobs.push({
+        userId: params.clientUserId,
+        role: "client",
+        type: `booking_${params.event}`,
+        title: `Booking ${label} (${params.bookingCode})`,
+        body: `${params.serviceTitle} with ${params.artisanName} was ${label.toLowerCase()}.${suffix}`,
+        route: "/(tabs)/jobs",
+      });
+    }
+    if (params.artisanUserId) {
+      jobs.push({
+        userId: params.artisanUserId,
+        role: "artisan",
+        type: `booking_${params.event}`,
+        title: `Booking ${label} (${params.bookingCode})`,
+        body: `${params.serviceTitle} for ${params.clientName} was ${label.toLowerCase()}.${suffix}`,
+        route: "/(tabs)/jobs",
+      });
+    }
+  } else if (params.event === "disputed") {
+    if (params.clientUserId) {
+      jobs.push({
+        userId: params.clientUserId,
+        role: "client",
+        type: "booking_disputed",
+        title: `Dispute Opened (${params.bookingCode})`,
+        body: `Escrow funds are frozen while Skilled4U Trust & Safety reviews your case.`,
+        route: "/(tabs)/support",
+      });
+    }
+    if (params.artisanUserId) {
+      jobs.push({
+        userId: params.artisanUserId,
+        role: "artisan",
+        type: "booking_disputed",
+        title: `Dispute Opened (${params.bookingCode})`,
+        body: `Escrow payout is paused for ${params.serviceTitle} pending admin review.`,
+        route: "/(tabs)/support",
+      });
+    }
+  } else if (params.event === "late_payment_refund" && params.clientUserId) {
+    jobs.push({
+      userId: params.clientUserId,
+      role: "client",
+      type: "payment_refund_initiated",
+      title: `Late Payment Refund Initiated (${params.bookingCode})`,
+      body: `Your payment of ${formattedAmount} arrived after the booking closed. A refund has been queued automatically.`,
+      route: "/(tabs)/market",
+    });
+  }
+
+  await Promise.allSettled(
+    jobs.map(async (job) => {
+      try {
+        await createNotification({
+          recipientUserId: job.userId,
+          recipientRole: job.role,
+          type: job.type,
+          title: job.title,
+          body: job.body,
+          data: {
+            bookingId: params.bookingId,
+            bookingCode: params.bookingCode,
+            route: job.route,
+          },
+        });
+      } catch (err) {
+        console.error(`Failed to create booking notification (${job.type}):`, err);
+      }
+
+      await sendExpoPushToUser({
+        userId: job.userId,
+        title: job.title,
+        body: job.body,
+        data: {
+          type: job.type,
+          bookingId: params.bookingId,
+          route: job.route,
+        },
+      });
+    })
+  );
+}

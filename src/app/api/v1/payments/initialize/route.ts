@@ -1,16 +1,18 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
-import { protectMutationApi } from "@/lib/arcjet";
-import { db } from "@/db";
+import { db, extractPgErrorCode } from "@/db";
 import { bookings, payments } from "@/db/schema";
+import { protectMutationApi } from "@/lib/arcjet";
+import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
 import {
   initializeBachsPayment,
   type BachsCurrency,
   type BachsPaymentMethod,
 } from "@/lib/bachs";
+import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
+import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
 
 const initializePaymentSchema = z.object({
   bookingId: z.string().trim().min(1).optional().nullable(),
@@ -32,6 +34,13 @@ const initializePaymentSchema = z.object({
   callbackUrl: z.string().trim().max(500).optional(),
   simulateEscrowed: z.boolean().optional(),
 });
+
+const NON_PAYABLE_BOOKING_STATUSES = new Set([
+  "cancelled",
+  "expired",
+  "completed",
+  "disputed",
+]);
 
 export async function POST(req: NextRequest) {
   try {
@@ -68,16 +77,34 @@ export async function POST(req: NextRequest) {
       simulateEscrowed,
     } = parsed.data;
 
-    const isAdmin = normalizeUserRole(guard.auth.user.role) === "admin";
-    let resolvedClientName = clientName || guard.auth.user.name;
-    let resolvedClientEmail =
-      isAdmin && clientEmail ? clientEmail : guard.auth.user.email;
+    const caller = guard.auth.user;
+    const isAdmin = normalizeUserRole(caller.role) === "admin";
+
+    if (!isAdmin && !bookingId) {
+      return NextResponse.json(
+        {
+          error: "bookingId is required to initialize booking payment.",
+          code: "BOOKING_ID_REQUIRED",
+        },
+        { status: 400 }
+      );
+    }
+
+    let resolvedClientName = clientName || caller.name;
+    let resolvedClientEmail = (
+      isAdmin && clientEmail ? clientEmail : caller.email
+    )
+      .trim()
+      .toLowerCase();
     let resolvedArtisanId = artisanId || null;
     let resolvedArtisanName = artisanName || "";
     let resolvedAmount = amount;
 
-    // Derive authoritative amount & booking details server-side when bookingId is supplied
+    // Derive authoritative amount & validate booking state server-side when bookingId is supplied
     if (bookingId) {
+      // Ensure stale holds are expired before allowing checkout
+      await expireStaleBookingHolds(db).catch(() => {});
+
       const [booking] = await db
         .select()
         .from(bookings)
@@ -86,15 +113,15 @@ export async function POST(req: NextRequest) {
 
       if (!booking) {
         return NextResponse.json(
-          { error: "Referenced booking not found" },
+          { error: "Referenced booking not found", code: "NOT_FOUND" },
           { status: 404 }
         );
       }
 
       const isBookingOwner =
-        booking.clientId === guard.auth.user.id ||
-        booking.clientEmail.toLowerCase() ===
-          guard.auth.user.email.toLowerCase();
+        booking.clientId === caller.id ||
+        (!booking.clientId &&
+          booking.clientEmail.toLowerCase() === caller.email.toLowerCase());
 
       if (!isAdmin && !isBookingOwner) {
         return NextResponse.json(
@@ -104,6 +131,96 @@ export async function POST(req: NextRequest) {
             code: "FORBIDDEN",
           },
           { status: 403 }
+        );
+      }
+
+      if (NON_PAYABLE_BOOKING_STATUSES.has(booking.status)) {
+        return NextResponse.json(
+          {
+            error: `Cannot initialize payment for a booking in "${booking.status}" status.`,
+            code: "BOOKING_NOT_PAYABLE",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (
+        booking.status === "pending" &&
+        booking.holdExpiresAt &&
+        booking.holdExpiresAt.getTime() <= Date.now()
+      ) {
+        await expireStaleBookingHolds(db, booking.artisanId).catch(() => {});
+        return NextResponse.json(
+          {
+            error:
+              "Your booking reservation hold has expired. Please create a new booking.",
+            code: "BOOKING_HOLD_EXPIRED",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (
+        booking.paymentStatus === "escrowed" ||
+        booking.paymentStatus === "released"
+      ) {
+        return NextResponse.json(
+          {
+            error: "This booking has already been paid.",
+            code: "ALREADY_PAID",
+          },
+          { status: 409 }
+        );
+      }
+
+      // Check existing active payment for this booking (idempotent reuse or double-pay block)
+      const [existingActive] = await db
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.bookingId, booking.id),
+            inArray(payments.status, [
+              "initialized",
+              "escrowed",
+              "settling",
+              "settled",
+            ])
+          )
+        )
+        .limit(1);
+
+      if (existingActive) {
+        if (
+          existingActive.status === "escrowed" ||
+          existingActive.status === "settling" ||
+          existingActive.status === "settled"
+        ) {
+          return NextResponse.json(
+            {
+              error: "Payment for this booking is already funded or settled.",
+              code: "ALREADY_PAID",
+            },
+            { status: 409 }
+          );
+        }
+
+        // Reuse existing initialized checkout session idempotently
+        return NextResponse.json(
+          {
+            data: existingActive,
+            checkout: {
+              reference: existingActive.reference,
+              checkoutUrl: existingActive.checkoutUrl,
+              transactionId: existingActive.bachsTransactionId,
+              currency: existingActive.currency,
+              amount: existingActive.amount,
+              platformFee: existingActive.platformFee,
+              artisanPayout: existingActive.artisanPayout,
+            },
+            idempotent: true,
+          },
+          { status: 200 }
         );
       }
 
@@ -118,7 +235,7 @@ export async function POST(req: NextRequest) {
       resolvedArtisanId = booking.artisanId;
       resolvedArtisanName = booking.artisanName;
       resolvedClientName = booking.clientName;
-      resolvedClientEmail = booking.clientEmail;
+      resolvedClientEmail = booking.clientEmail.toLowerCase();
     }
 
     if (
@@ -136,6 +253,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const commissionPercent = await getPlatformCommissionPercent();
     const reference = `BCHS-S4U-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const isAllowedCallback =
@@ -159,6 +277,7 @@ export async function POST(req: NextRequest) {
       reference,
       callbackUrl: resolvedCallbackUrl,
       paymentMethods: [paymentMethod as BachsPaymentMethod],
+      commissionPercent,
       metadata: {
         bookingId: bookingId || null,
         artisanId: resolvedArtisanId,
@@ -166,41 +285,90 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Only mark "escrowed"/"held" immediately if an Admin creates a manual escrow entry;
-    // customer checkout initializations start as "initialized" / "pending" until confirmed by webhook.
     const initialStatus =
       isAdmin && simulateEscrowed ? "escrowed" : "initialized";
     const initialEscrowStatus =
       isAdmin && simulateEscrowed ? "held" : "pending";
 
-    const [createdPayment] = await db
-      .insert(payments)
-      .values({
-        id: `pay_${crypto.randomUUID()}`,
-        reference,
-        bachsTransactionId: bachsResult.data.transactionId,
-        bookingId: bookingId || null,
-        clientName: resolvedClientName,
-        clientEmail: resolvedClientEmail,
-        artisanId: resolvedArtisanId,
-        artisanName: resolvedArtisanName,
-        amount: resolvedAmount,
-        platformFee: bachsResult.data.platformFee,
-        artisanPayout: bachsResult.data.artisanPayout,
-        currency,
-        paymentMethod,
-        status: initialStatus,
-        escrowStatus: initialEscrowStatus,
-        checkoutUrl: bachsResult.data.checkoutUrl,
-        paidAt: initialStatus === "escrowed" ? new Date() : null,
-      })
-      .returning();
+    let createdPayment;
+    try {
+      const [inserted] = await db
+        .insert(payments)
+        .values({
+          id: `pay_${crypto.randomUUID()}`,
+          reference,
+          bachsTransactionId: bachsResult.data.transactionId,
+          bookingId: bookingId || null,
+          clientName: resolvedClientName,
+          clientEmail: resolvedClientEmail,
+          artisanId: resolvedArtisanId,
+          artisanName: resolvedArtisanName,
+          amount: resolvedAmount,
+          platformFee: bachsResult.data.platformFee,
+          artisanPayout: bachsResult.data.artisanPayout,
+          currency,
+          paymentMethod,
+          status: initialStatus,
+          escrowStatus: initialEscrowStatus,
+          checkoutUrl: bachsResult.data.checkoutUrl,
+          paidAt: initialStatus === "escrowed" ? new Date() : null,
+        })
+        .returning();
+      createdPayment = inserted;
+    } catch (insertErr) {
+      if (extractPgErrorCode(insertErr) === "23505" && bookingId) {
+        const [existing] = await db
+          .select()
+          .from(payments)
+          .where(
+            and(
+              eq(payments.bookingId, bookingId),
+              inArray(payments.status, [
+                "initialized",
+                "escrowed",
+                "settling",
+                "settled",
+              ])
+            )
+          )
+          .limit(1);
+        if (existing) {
+          if (existing.status === "initialized") {
+            return NextResponse.json(
+              {
+                data: existing,
+                checkout: {
+                  reference: existing.reference,
+                  checkoutUrl: existing.checkoutUrl,
+                  transactionId: existing.bachsTransactionId,
+                  currency: existing.currency,
+                  amount: existing.amount,
+                  platformFee: existing.platformFee,
+                  artisanPayout: existing.artisanPayout,
+                },
+                idempotent: true,
+              },
+              { status: 200 }
+            );
+          }
+          return NextResponse.json(
+            {
+              error: "Payment for this booking is already funded or settled.",
+              code: "ALREADY_PAID",
+            },
+            { status: 409 }
+          );
+        }
+      }
+      throw insertErr;
+    }
 
     if (bookingId && initialStatus === "escrowed") {
       await db
         .update(bookings)
         .set({
           paymentStatus: "escrowed",
+          holdExpiresAt: null,
           updatedAt: new Date(),
         })
         .where(eq(bookings.id, bookingId));

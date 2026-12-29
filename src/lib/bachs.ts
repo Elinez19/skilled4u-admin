@@ -42,11 +42,15 @@ export interface InitiateBachsPayoutInput {
 }
 
 /**
- * Calculates the marketplace split: 10% platform commission, 90% artisan payout
+ * Calculates the marketplace split using canonical platform commission percentage (default 10% platform / 90% artisan).
  */
-export function calculateMarketplaceSplit(amount: number) {
-  const platformFee = Math.round(amount * 0.1);
-  const artisanPayout = amount - platformFee;
+export function calculateMarketplaceSplit(
+  amount: number,
+  commissionPercent = 10
+) {
+  const safePercent = Math.min(50, Math.max(0, commissionPercent));
+  const platformFee = Math.round((amount * safePercent) / 100);
+  const artisanPayout = Math.max(0, amount - platformFee);
   return { platformFee, artisanPayout };
 }
 
@@ -55,11 +59,14 @@ export function calculateMarketplaceSplit(amount: number) {
  * Automatically falls back to deterministic sandbox checkout if placeholder test keys are active.
  */
 export async function initializeBachsPayment(
-  input: InitializeBachsPaymentInput
+  input: InitializeBachsPaymentInput & { commissionPercent?: number }
 ): Promise<InitializeBachsPaymentResponse> {
   const secretKey = process.env.BACHS_SECRET_KEY || "";
   const currency = input.currency || "NGN";
-  const { platformFee, artisanPayout } = calculateMarketplaceSplit(input.amount);
+  const { platformFee, artisanPayout } = calculateMarketplaceSplit(
+    input.amount,
+    input.commissionPercent ?? 10
+  );
 
   const isPlaceholderKey =
     !secretKey || secretKey.includes("placeholder") || secretKey.startsWith("sk_test_bachs_skilled4u");

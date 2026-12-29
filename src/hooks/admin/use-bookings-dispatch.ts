@@ -230,7 +230,9 @@ export function useBookingsDispatch(
               clientPhone: formData.clientPhone,
               address: formData.address,
               serviceTitle: formData.serviceTitle,
-              artisanId: "emeka-okafor",
+              artisanId:
+                (formData as BookingFormData & { artisanId?: string })
+                  .artisanId || "",
               artisanName: formData.artisanName,
               scheduledDate: formData.scheduledDate,
               scheduledTime: formData.scheduledTime,

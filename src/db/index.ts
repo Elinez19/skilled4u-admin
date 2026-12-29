@@ -1,7 +1,11 @@
 import dns from "node:dns";
 import net from "node:net";
-import { neon, neonConfig } from "@neondatabase/serverless";
+import { neon, neonConfig, Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
+import {
+  drizzle as drizzlePool,
+  type NeonDatabase,
+} from "drizzle-orm/neon-serverless";
 import * as schema from "./schema";
 
 // Prefer IPv4 and increase Node's Happy Eyeballs attempt timeout for cross-continent TLS to us-east-2
@@ -222,3 +226,79 @@ if (!connectionString) {
 
 const sql = neon(connectionString);
 export const db = drizzle(sql, { schema });
+
+if (
+  typeof globalThis.WebSocket !== "undefined" &&
+  !neonConfig.webSocketConstructor
+) {
+  neonConfig.webSocketConstructor = globalThis.WebSocket;
+}
+
+const globalForPool = globalThis as unknown as {
+  __neonTxPool?: Pool;
+  __neonTxDb?: NeonDatabase<typeof schema>;
+};
+
+export function getTxPool(): Pool {
+  if (!globalForPool.__neonTxPool) {
+    globalForPool.__neonTxPool = new Pool({
+      connectionString,
+      max: 10,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 10_000,
+    });
+  }
+  return globalForPool.__neonTxPool;
+}
+
+export function getTxDb(): NeonDatabase<typeof schema> {
+  if (!globalForPool.__neonTxDb) {
+    globalForPool.__neonTxDb = drizzlePool(getTxPool(), { schema });
+  }
+  return globalForPool.__neonTxDb;
+}
+
+export type DbTransaction = Parameters<
+  Parameters<NeonDatabase<typeof schema>["transaction"]>[0]
+>[0];
+
+/**
+ * Runs an interactive PostgreSQL transaction over @neondatabase/serverless Pool.
+ * Supports SELECT ... FOR UPDATE row locking, GIST exclusion constraints, and atomic rollbacks.
+ */
+export async function withTransaction<T>(
+  fn: (tx: DbTransaction) => Promise<T>
+): Promise<T> {
+  const txDb = getTxDb();
+  return txDb.transaction(async (tx) => fn(tx));
+}
+
+/**
+ * Extracts a PostgreSQL SQLSTATE error code (e.g., "23P01" exclusion violation, "23505" unique violation)
+ * from Drizzle/Neon error objects (which may wrap the original driver error in `.cause`).
+ */
+export function extractPgErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const err = error as {
+    code?: unknown;
+    cause?: { code?: unknown; cause?: { code?: unknown } };
+  };
+  if (typeof err.code === "string") return err.code;
+  if (typeof err.cause?.code === "string") return err.cause.code;
+  if (typeof err.cause?.cause?.code === "string") return err.cause.cause.code;
+  return undefined;
+}
+
+export function extractPgConstraintName(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const err = error as {
+    constraint?: unknown;
+    cause?: { constraint?: unknown; cause?: { constraint?: unknown } };
+  };
+  if (typeof err.constraint === "string") return err.constraint;
+  if (typeof err.cause?.constraint === "string") return err.cause.constraint;
+  if (typeof err.cause?.cause?.constraint === "string") {
+    return err.cause.cause.constraint;
+  }
+  return undefined;
+}

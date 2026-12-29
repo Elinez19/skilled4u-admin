@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse, connection } from "next/server";
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import {
   canAdminReviewKyc,
@@ -10,6 +10,13 @@ import {
   resolveAuthSession,
 } from "@/lib/auth-guard";
 import { recordAdminAudit } from "@/lib/audit";
+import {
+  ACTIVE_SLOT_STATUSES,
+  DEFAULT_BUFFER_MINUTES,
+  DEFAULT_DURATION_MINUTES,
+  LIVE_EXECUTION_STATUSES,
+  expireStaleBookingHolds,
+} from "@/lib/booking-lifecycle";
 import { decryptNin, maskNin, prepareNinStorage } from "@/lib/kyc-crypto";
 import {
   evaluateBankNameMatch,
@@ -30,6 +37,7 @@ import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
 import {
   artisans,
+  bookings,
   kycReviewHistory,
   session as sessionTable,
   user as userTable,
@@ -133,6 +141,46 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Batched real-time availability computation (no N+1)
+    await expireStaleBookingHolds(db).catch(() => {});
+    const now = new Date();
+    const expressWindowEnd = new Date(
+      now.getTime() + (DEFAULT_DURATION_MINUTES + DEFAULT_BUFFER_MINUTES) * 60_000
+    );
+    const busyUntilByArtisan = new Map<string, Date>();
+
+    if (filteredRows.length > 0) {
+      const filteredIds = filteredRows.map((r) => r.id);
+      const activeBookings = await db
+        .select({
+          artisanId: bookings.artisanId,
+          status: bookings.status,
+          scheduledStartAt: bookings.scheduledStartAt,
+          scheduledEndAt: bookings.scheduledEndAt,
+        })
+        .from(bookings)
+        .where(
+          and(
+            inArray(bookings.artisanId, filteredIds),
+            inArray(bookings.status, ACTIVE_SLOT_STATUSES),
+            or(
+              inArray(bookings.status, LIVE_EXECUTION_STATUSES),
+              and(
+                lt(bookings.scheduledStartAt, expressWindowEnd),
+                gt(bookings.scheduledEndAt, now)
+              )
+            )
+          )
+        );
+
+      for (const b of activeBookings) {
+        const existingEnd = busyUntilByArtisan.get(b.artisanId);
+        if (!existingEnd || b.scheduledEndAt > existingEnd) {
+          busyUntilByArtisan.set(b.artisanId, b.scheduledEndAt);
+        }
+      }
+    }
+
     // SECURITY & GRANULAR RBAC:
     // - Super Admins & KYC Moderators receive in-memory decrypted NIN (`ninNumber`) + `ninMasked` + KYC Selfie/ID URLs
     // - Dispatch Support Admins & the Artisan themselves receive only `ninMasked` ("*******4519")
@@ -144,6 +192,18 @@ export async function GET(req: NextRequest) {
         authCtx &&
           (row.userId === authCtx.user.id || row.email === authCtx.user.email)
       );
+      const busyUntil = busyUntilByArtisan.get(row.id) ?? null;
+      const isBusy = Boolean(busyUntil);
+      const availabilityStatus = !row.isOnline
+        ? ("offline" as const)
+        : isBusy
+          ? ("busy_on_job" as const)
+          : ("available_now" as const);
+      const availabilityMeta = {
+        isBusy,
+        availabilityStatus,
+        nextAvailableAt: busyUntil ? busyUntil.toISOString() : null,
+      };
 
       if (canViewDecryptedKyc) {
         const plainNin =
@@ -152,6 +212,7 @@ export async function GET(req: NextRequest) {
           row.ninNumber;
         return {
           ...row,
+          ...availabilityMeta,
           kycStatus: canonicalKycStatus,
           ninNumber: plainNin,
           ninMasked: maskNin(plainNin || row.ninNumber),
@@ -170,6 +231,7 @@ export async function GET(req: NextRequest) {
         const masked = maskNin(row.ninNumber || decryptNin(row.ninEncrypted));
         return {
           ...row,
+          ...availabilityMeta,
           kycStatus: canonicalKycStatus,
           ninNumber: masked,
           ninMasked: masked,
@@ -183,6 +245,7 @@ export async function GET(req: NextRequest) {
 
       return {
         ...row,
+        ...availabilityMeta,
         kycStatus: canonicalKycStatus,
         ninNumber: null,
         ninMasked: null,

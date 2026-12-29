@@ -459,3 +459,50 @@ export async function protectMutationApi(
   return null;
 }
 
+/**
+ * Tight per-user + per-IP anti-abuse guard specifically for booking creation.
+ * Prevents slot-squatting / DoS attacks against artisans.
+ */
+export async function protectBookingCreation(
+  req: NextRequest,
+  userId: string
+): Promise<NextResponse | null> {
+  const userCheck = checkLocalSlidingWindow(
+    `booking-create:user:${userId}`,
+    10 * 60 * 1000,
+    12
+  );
+  if (!userCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many booking requests in a short period. Please wait ${userCheck.retryAfterSeconds} seconds before booking again.`,
+        code: "BOOKING_RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(userCheck.retryAfterSeconds) },
+      }
+    );
+  }
+
+  const ipCheck = checkLocalSlidingWindow(
+    `booking-create:ip:${extractClientKey(req)}`,
+    10 * 60 * 1000,
+    30
+  );
+  if (!ipCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many booking requests from this network. Please wait ${ipCheck.retryAfterSeconds} seconds.`,
+        code: "BOOKING_RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(ipCheck.retryAfterSeconds) },
+      }
+    );
+  }
+
+  return null;
+}
+

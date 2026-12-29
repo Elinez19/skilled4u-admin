@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db, withTransaction } from "@/db";
+import { bookings, payments } from "@/db/schema";
 import { normalizeUserRole, resolveAuthSession } from "@/lib/auth-guard";
 import { verifyBachsWebhookSignature } from "@/lib/bachs";
-import { db } from "@/db";
-import { payments, bookings } from "@/db/schema";
+import { EXPRESS_OFFER_TTL_MINUTES } from "@/lib/booking-lifecycle";
+import { notifyBookingLifecycleEvent } from "@/lib/notifications";
 
 interface BachsWebhookPayload {
   event?: string;
@@ -72,134 +74,260 @@ export async function POST(req: NextRequest) {
     }
 
     if (event === "charge.success" || event === "payment.successful") {
-      const [paymentRecord] = await db
-        .select()
-        .from(payments)
-        .where(eq(payments.reference, rawReference))
-        .limit(1);
+      let lateRefundNotify: {
+        bookingId: string;
+        bookingCode: string;
+        serviceTitle: string;
+        clientUserId: string | null;
+        clientName: string;
+        artisanName: string;
+        amount: number;
+      } | null = null;
 
-      if (!paymentRecord) {
+      const outcome = await withTransaction(async (tx) => {
+        const [paymentRecord] = await tx
+          .select()
+          .from(payments)
+          .where(eq(payments.reference, rawReference))
+          .for("update")
+          .limit(1);
+
+        if (!paymentRecord) {
+          return { kind: "not_found" as const };
+        }
+
+        // Idempotency guard: never regress an already escrowed, settling, settled, or refunded payment
+        if (
+          paymentRecord.status === "escrowed" ||
+          paymentRecord.status === "settling" ||
+          paymentRecord.status === "settled" ||
+          paymentRecord.status === "refunded"
+        ) {
+          return { kind: "idempotent" as const };
+        }
+
+        if (
+          data.amount !== undefined &&
+          Number(data.amount) !== paymentRecord.amount
+        ) {
+          return { kind: "amount_mismatch" as const };
+        }
+
+        if (
+          typeof data.currency === "string" &&
+          data.currency.trim().toUpperCase() !==
+            paymentRecord.currency.trim().toUpperCase()
+        ) {
+          return { kind: "currency_mismatch" as const };
+        }
+
+        const bookingId =
+          paymentRecord.bookingId ||
+          (typeof data.metadata?.bookingId === "string"
+            ? data.metadata.bookingId
+            : undefined);
+
+        const now = new Date();
+        let linkedBooking = null;
+        if (bookingId) {
+          const [foundBooking] = await tx
+            .select()
+            .from(bookings)
+            .where(eq(bookings.id, bookingId))
+            .for("update")
+            .limit(1);
+          linkedBooking = foundBooking ?? null;
+        }
+
+        // CRITICAL EDGE CASE: Late webhook arriving AFTER booking was already cancelled or expired!
+        // Never resurrect a dead booking or trap funds — immediately queue refund.
+        if (
+          linkedBooking &&
+          (linkedBooking.status === "cancelled" ||
+            linkedBooking.status === "expired")
+        ) {
+          await tx
+            .update(payments)
+            .set({
+              status: "refunded",
+              escrowStatus: "refunded",
+              bachsTransactionId:
+                data.id ||
+                paymentRecord.bachsTransactionId ||
+                `bch_tx_${Date.now()}`,
+              paidAt: now,
+              metadata: {
+                ...(data as Record<string, unknown>),
+                latePaymentRefundRequired: true,
+                latePaymentDetectedAt: now.toISOString(),
+                bookingStatusAtWebhook: linkedBooking.status,
+              },
+            })
+            .where(eq(payments.id, paymentRecord.id));
+
+          await tx
+            .update(bookings)
+            .set({
+              paymentStatus: "refunded",
+              updatedAt: now,
+              version: sql`${bookings.version} + 1`,
+            })
+            .where(eq(bookings.id, linkedBooking.id));
+
+          lateRefundNotify = {
+            bookingId: linkedBooking.id,
+            bookingCode: linkedBooking.bookingCode,
+            serviceTitle: linkedBooking.serviceTitle,
+            clientUserId: linkedBooking.clientId,
+            clientName: linkedBooking.clientName,
+            artisanName: linkedBooking.artisanName,
+            amount: paymentRecord.amount,
+          };
+
+          return { kind: "late_payment_refunded" as const };
+        }
+
+        // Normal escrow funding: mark payment escrowed & held
+        const [updatedPayment] = await tx
+          .update(payments)
+          .set({
+            status: "escrowed",
+            escrowStatus: "held",
+            bachsTransactionId:
+              data.id ||
+              paymentRecord.bachsTransactionId ||
+              `bch_tx_${Date.now()}`,
+            paidAt: now,
+            metadata: data,
+          })
+          .where(
+            and(
+              eq(payments.id, paymentRecord.id),
+              inArray(payments.status, ["initialized", "pending"])
+            )
+          )
+          .returning();
+
+        if (!updatedPayment) {
+          return { kind: "idempotent" as const };
+        }
+
+        if (linkedBooking) {
+          // NEVER force bookings.status = "accepted" without artisan consent, and NEVER regress in_progress/disputed!
+          const nextOfferExpiry =
+            linkedBooking.status === "pending" &&
+            linkedBooking.bookingMode === "express"
+              ? new Date(now.getTime() + EXPRESS_OFFER_TTL_MINUTES * 60_000)
+              : linkedBooking.offerExpiresAt;
+
+          await tx
+            .update(bookings)
+            .set({
+              paymentStatus: "escrowed",
+              holdExpiresAt: null,
+              offerExpiresAt: nextOfferExpiry,
+              updatedAt: now,
+              version: sql`${bookings.version} + 1`,
+            })
+            .where(eq(bookings.id, linkedBooking.id));
+        }
+
+        return { kind: "escrowed" as const };
+      });
+
+      if (outcome.kind === "not_found") {
         return NextResponse.json(
           { error: "Payment reference not found" },
           { status: 404 }
         );
       }
-
-      // Idempotency guard: never regress an already escrowed, settling, settled, or refunded payment
-      if (
-        paymentRecord.status === "escrowed" ||
-        paymentRecord.status === "settling" ||
-        paymentRecord.status === "settled" ||
-        paymentRecord.status === "refunded"
-      ) {
-        return NextResponse.json({
-          received: true,
-          event,
-          idempotent: true,
-        });
-      }
-
-      // Verify webhook amount & currency against stored payment record
-      if (
-        data.amount !== undefined &&
-        Number(data.amount) !== paymentRecord.amount
-      ) {
+      if (outcome.kind === "amount_mismatch") {
         return NextResponse.json(
           { error: "Webhook payment amount does not match expected amount" },
           { status: 400 }
         );
       }
-
-      if (
-        typeof data.currency === "string" &&
-        data.currency.trim().toUpperCase() !==
-          paymentRecord.currency.trim().toUpperCase()
-      ) {
+      if (outcome.kind === "currency_mismatch") {
         return NextResponse.json(
           { error: "Webhook payment currency does not match expected currency" },
           { status: 400 }
         );
       }
-
-      const [updatedPayment] = await db
-        .update(payments)
-        .set({
-          status: "escrowed",
-          escrowStatus: "held",
-          bachsTransactionId:
-            data.id || paymentRecord.bachsTransactionId || `bch_tx_${Date.now()}`,
-          paidAt: new Date(),
-          metadata: data,
-        })
-        .where(
-          and(
-            eq(payments.id, paymentRecord.id),
-            inArray(payments.status, ["initialized", "pending"])
-          )
-        )
-        .returning();
-
-      if (!updatedPayment) {
+      if (outcome.kind === "idempotent") {
+        return NextResponse.json({ received: true, event, idempotent: true });
+      }
+      if (outcome.kind === "late_payment_refunded" && lateRefundNotify) {
+        const info = lateRefundNotify as {
+          bookingId: string;
+          bookingCode: string;
+          serviceTitle: string;
+          clientUserId: string | null;
+          clientName: string;
+          artisanName: string;
+          amount: number;
+        };
+        void notifyBookingLifecycleEvent({
+          event: "late_payment_refund",
+          bookingId: info.bookingId,
+          bookingCode: info.bookingCode,
+          serviceTitle: info.serviceTitle,
+          clientUserId: info.clientUserId,
+          clientName: info.clientName,
+          artisanUserId: null,
+          artisanName: info.artisanName,
+          amount: info.amount,
+        });
         return NextResponse.json({
           received: true,
           event,
-          idempotent: true,
+          latePaymentRefunded: true,
         });
       }
+    } else if (event === "transfer.success" || event === "payout.settled") {
+      const baseReference = normalizePayoutReference(rawReference);
 
-      const bookingId =
-        paymentRecord.bookingId ||
-        (typeof data.metadata?.bookingId === "string"
-          ? data.metadata.bookingId
-          : undefined);
-
-      if (bookingId) {
-        // Never regress completed or cancelled bookings back to accepted
-        await db
-          .update(bookings)
+      await withTransaction(async (tx) => {
+        const [updatedPayout] = await tx
+          .update(payments)
           .set({
-            status: "accepted",
-            paymentStatus: "escrowed",
-            updatedAt: new Date(),
+            status: "settled",
+            escrowStatus: "released",
+            releasedAt: new Date(),
           })
           .where(
             and(
-              eq(bookings.id, bookingId),
-              notInArray(bookings.status, ["completed", "cancelled"])
+              inArray(payments.reference, [rawReference, baseReference]),
+              inArray(payments.status, ["escrowed", "settling"])
             )
-          );
-      }
-    } else if (event === "transfer.success" || event === "payout.settled") {
-      // Payout initiation submits `${payment.reference}-PAYOUT`; match both formats
-      const baseReference = normalizePayoutReference(rawReference);
-
-      const [updatedPayout] = await db
-        .update(payments)
-        .set({
-          status: "settled",
-          escrowStatus: "released",
-          releasedAt: new Date(),
-        })
-        .where(
-          and(
-            inArray(payments.reference, [rawReference, baseReference]),
-            inArray(payments.status, ["escrowed", "settling"])
           )
-        )
-        .returning();
+          .returning();
 
-      if (updatedPayout?.bookingId) {
-        await db
-          .update(bookings)
-          .set({
-            status: "completed",
-            paymentStatus: "released",
-            updatedAt: new Date(),
-          })
-          .where(eq(bookings.id, updatedPayout.bookingId));
-      }
+        if (updatedPayout?.bookingId) {
+          const [linkedBooking] = await tx
+            .select()
+            .from(bookings)
+            .where(eq(bookings.id, updatedPayout.bookingId))
+            .for("update")
+            .limit(1);
+
+          if (linkedBooking) {
+            // Preserve disputed/cancelled status if already flagged; only update paymentStatus
+            await tx
+              .update(bookings)
+              .set({
+                ...(linkedBooking.status !== "disputed" &&
+                linkedBooking.status !== "cancelled"
+                  ? { status: "completed", completedAt: linkedBooking.completedAt ?? new Date() }
+                  : {}),
+                paymentStatus: "released",
+                updatedAt: new Date(),
+                version: sql`${bookings.version} + 1`,
+              })
+              .where(eq(bookings.id, linkedBooking.id));
+          }
+        }
+      });
     } else if (event === "charge.failed" || event === "payment.failed") {
-      // Only mark failed if payment has not already been escrowed or settled
       await db
         .update(payments)
         .set({

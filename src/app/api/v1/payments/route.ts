@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse, connection } from "next/server";
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { artisans, bookings, payments } from "@/db/schema";
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
     const rows = await db
       .select()
       .from(payments)
-      .where(eq(payments.clientEmail, caller.email.toLowerCase()))
+      .where(sql`lower(${payments.clientEmail}) = ${caller.email.toLowerCase()}`)
       .orderBy(desc(payments.createdAt));
 
     return NextResponse.json({ data: rows });

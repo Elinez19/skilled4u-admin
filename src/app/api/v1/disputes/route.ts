@@ -1,9 +1,15 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse, connection } from "next/server";
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { artisans, bookings, disputes, type DisputeRow } from "@/db/schema";
+import { db, extractPgErrorCode, withTransaction } from "@/db";
+import {
+  artisans,
+  bookings,
+  disputes,
+  payments,
+  type DisputeRow,
+} from "@/db/schema";
 import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
@@ -30,6 +36,9 @@ const patchDisputeSchema = z.object({
   escrowAmount: z.coerce.number().int().min(0).max(50_000_000).optional(),
   reason: z.string().trim().min(3).max(1000).optional(),
   status: z.enum(["disputed", "held", "resolved"]).optional(),
+  resolutionOutcome: z
+    .enum(["refund_client", "release_artisan"])
+    .optional(),
 });
 
 function formatDisputeDate(date: Date | string | null | undefined): string {
@@ -197,6 +206,55 @@ export async function POST(req: NextRequest) {
           { status: 403 }
         );
       }
+
+      if (
+        ["pending", "cancelled", "expired"].includes(matchedBooking.status)
+      ) {
+        return NextResponse.json(
+          {
+            error: `Cannot open a dispute on a "${matchedBooking.status}" booking.`,
+            code: "INVALID_DISPUTE_BOOKING_STATUS",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (
+        matchedBooking.paymentStatus === "released" ||
+        matchedBooking.paymentStatus === "refunded"
+      ) {
+        return NextResponse.json(
+          {
+            error: `Cannot open a booking dispute after funds have already been ${matchedBooking.paymentStatus}. Please contact Skilled4U Support.`,
+            code: "ESCROW_ALREADY_FINALIZED",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (matchedBooking) {
+      const [existingOpen] = await db
+        .select({ id: disputes.id })
+        .from(disputes)
+        .where(
+          and(
+            eq(disputes.bookingId, matchedBooking.id),
+            inArray(disputes.status, ["disputed", "held"])
+          )
+        )
+        .limit(1);
+
+      if (existingOpen) {
+        return NextResponse.json(
+          {
+            error: "An active dispute is already open for this booking.",
+            code: "DISPUTE_ALREADY_OPEN",
+            existingDisputeId: existingOpen.id,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const resolvedBookingCode =
@@ -229,29 +287,50 @@ export async function POST(req: NextRequest) {
     const caseCode = `DSP-${crypto.randomInt(1000, 9999)}`;
     const now = new Date();
 
-    const [created] = await db
-      .insert(disputes)
-      .values({
-        id,
-        caseCode,
-        bookingId: matchedBooking?.id ?? null,
-        bookingCode: resolvedBookingCode,
-        clientName: resolvedClientName,
-        artisanName: resolvedArtisanName,
-        serviceTitle: resolvedServiceTitle,
-        escrowAmount: resolvedEscrowAmount,
-        reason: data.reason,
-        status: isAdmin ? data.status : "disputed",
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+    let created;
+    try {
+      created = await withTransaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(disputes)
+          .values({
+            id,
+            caseCode,
+            bookingId: matchedBooking?.id ?? null,
+            bookingCode: resolvedBookingCode,
+            clientName: resolvedClientName,
+            artisanName: resolvedArtisanName,
+            serviceTitle: resolvedServiceTitle,
+            escrowAmount: resolvedEscrowAmount,
+            reason: data.reason,
+            status: isAdmin ? data.status : "disputed",
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning();
 
-    if (matchedBooking && matchedBooking.status !== "disputed") {
-      await db
-        .update(bookings)
-        .set({ status: "disputed", updatedAt: now })
-        .where(eq(bookings.id, matchedBooking.id));
+        if (matchedBooking && matchedBooking.status !== "disputed") {
+          await tx
+            .update(bookings)
+            .set({
+              status: "disputed",
+              updatedAt: now,
+              version: sql`${bookings.version} + 1`,
+            })
+            .where(eq(bookings.id, matchedBooking.id));
+        }
+        return inserted;
+      });
+    } catch (insertErr) {
+      if (extractPgErrorCode(insertErr) === "23505") {
+        return NextResponse.json(
+          {
+            error: "An active dispute is already open for this booking.",
+            code: "DISPUTE_ALREADY_OPEN",
+          },
+          { status: 409 }
+        );
+      }
+      throw insertErr;
     }
 
     if (isAdmin) {
@@ -308,6 +387,7 @@ export async function PATCH(req: NextRequest) {
       escrowAmount,
       reason,
       status,
+      resolutionOutcome,
     } = parsed.data;
 
     if (ids && ids.length > 0) {
@@ -360,11 +440,58 @@ export async function PATCH(req: NextRequest) {
     if (reason !== undefined) updateValues.reason = reason;
     if (status !== undefined) updateValues.status = status;
 
-    const [updated] = await db
-      .update(disputes)
-      .set(updateValues)
-      .where(eq(disputes.id, id))
-      .returning();
+    const updated = await withTransaction(async (tx) => {
+      const [row] = await tx
+        .update(disputes)
+        .set(updateValues)
+        .where(eq(disputes.id, id))
+        .returning();
+
+      if (!row) return null;
+
+      // Sync linked booking & escrow when admin resolves a dispute
+      if (status === "resolved" && row.bookingId) {
+        const now = new Date();
+        if (resolutionOutcome === "refund_client") {
+          await tx
+            .update(payments)
+            .set({ status: "refunded", escrowStatus: "refunded" })
+            .where(
+              and(
+                eq(payments.bookingId, row.bookingId),
+                inArray(payments.status, ["escrowed", "initialized"])
+              )
+            );
+          await tx
+            .update(bookings)
+            .set({
+              status: "cancelled",
+              paymentStatus: "refunded",
+              cancellationReason: `Dispute ${row.caseCode} resolved in client's favor`,
+              cancelledByRole: "admin",
+              cancelledAt: now,
+              updatedAt: now,
+              version: sql`${bookings.version} + 1`,
+            })
+            .where(eq(bookings.id, row.bookingId));
+        } else {
+          // Default or release_artisan: move booking out of disputed -> completed so escrow can be released cleanly
+          await tx
+            .update(bookings)
+            .set({
+              status: "completed",
+              completedAt: now,
+              updatedAt: now,
+              version: sql`${bookings.version} + 1`,
+            })
+            .where(
+              and(eq(bookings.id, row.bookingId), eq(bookings.status, "disputed"))
+            );
+        }
+      }
+
+      return row;
+    });
 
     if (!updated) {
       return NextResponse.json(
@@ -377,7 +504,12 @@ export async function PATCH(req: NextRequest) {
       actorId: adminGuard.auth.user.id,
       actorEmail: adminGuard.auth.user.email,
       action: "manage_dispute",
-      details: { operation: "update", id: updated.id, status: updated.status },
+      details: {
+        operation: "update",
+        id: updated.id,
+        status: updated.status,
+        resolutionOutcome: resolutionOutcome || null,
+      },
     });
 
     return NextResponse.json({ data: serializeDisputeRow(updated) });

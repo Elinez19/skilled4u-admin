@@ -1,16 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
-import { isArtisanVerified } from "@/lib/kyc-lifecycle";
-import { protectMutationApi } from "@/lib/arcjet";
 import { db } from "@/db";
-import { payments, bookings, artisans } from "@/db/schema";
+import { artisans, bookings, disputes, payments } from "@/db/schema";
+import { protectMutationApi } from "@/lib/arcjet";
+import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
 import {
   calculateMarketplaceSplit,
   initiateBachsArtisanPayout,
   type BachsCurrency,
 } from "@/lib/bachs";
+import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
+import { isArtisanVerified } from "@/lib/kyc-lifecycle";
 
 const releasePaymentSchema = z.object({
   paymentId: z.string().trim().min(1, "paymentId is required"),
@@ -52,12 +53,22 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let linkedBooking = null;
+    if (payment.bookingId) {
+      const [foundBooking] = await db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.id, payment.bookingId))
+        .limit(1);
+      linkedBooking = foundBooking ?? null;
+    }
+
     const caller = guard.auth.user;
     const isAdmin = normalizeUserRole(caller.role) === "admin";
-    const isBookingCustomer =
-      caller.email.toLowerCase() === payment.clientEmail.toLowerCase();
+    const isBookingCustomer = linkedBooking?.clientId
+      ? linkedBooking.clientId === caller.id
+      : caller.email.toLowerCase() === payment.clientEmail.toLowerCase();
 
-    
     if (!isAdmin && !isBookingCustomer) {
       return NextResponse.json(
         {
@@ -93,7 +104,67 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    
+    // Block release if linked booking is disputed, cancelled, expired, or not yet completed (for customers)
+    if (linkedBooking) {
+      if (
+        linkedBooking.status === "cancelled" ||
+        linkedBooking.status === "expired"
+      ) {
+        return NextResponse.json(
+          {
+            error: `Cannot release escrow for a ${linkedBooking.status} booking.`,
+            code: "BOOKING_NOT_RELEASABLE",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (linkedBooking.status === "disputed") {
+        return NextResponse.json(
+          {
+            error:
+              "Escrow release is frozen while a dispute is open on this booking.",
+            code: "OPEN_DISPUTE_BLOCKS_RELEASE",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (!isAdmin && linkedBooking.status !== "completed") {
+        return NextResponse.json(
+          {
+            error:
+              "Mark the booking as completed before releasing escrow funds to the artisan.",
+            code: "BOOKING_NOT_COMPLETED",
+          },
+          { status: 409 }
+        );
+      }
+
+      // Double-check open disputes table directly in case dispute status is out of sync
+      const [openDispute] = await db
+        .select({ id: disputes.id })
+        .from(disputes)
+        .where(
+          and(
+            eq(disputes.bookingId, linkedBooking.id),
+            inArray(disputes.status, ["disputed", "held"])
+          )
+        )
+        .limit(1);
+
+      if (openDispute) {
+        return NextResponse.json(
+          {
+            error:
+              "Escrow release is blocked until the active dispute case is resolved.",
+            code: "OPEN_DISPUTE_BLOCKS_RELEASE",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
     if (!payment.artisanId) {
       return NextResponse.json(
         {
@@ -111,6 +182,7 @@ export async function POST(req: NextRequest) {
         bankName: artisans.bankName,
         bankAccountNumber: artisans.bankAccountNumber,
         bankAccountName: artisans.bankAccountName,
+        bankVerified: artisans.bankVerified,
       })
       .from(artisans)
       .where(eq(artisans.id, payment.artisanId))
@@ -127,8 +199,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const bankName = artisan?.bankName?.trim();
-    const accountNumber = artisan?.bankAccountNumber?.trim();
+    const bankName = artisan.bankName?.trim();
+    const accountNumber = artisan.bankAccountNumber?.trim();
 
     if (!bankName || !accountNumber) {
       return NextResponse.json(
@@ -141,10 +213,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const commissionPercent = await getPlatformCommissionPercent();
     const payoutAmount =
       payment.artisanPayout > 0
         ? payment.artisanPayout
-        : calculateMarketplaceSplit(payment.amount).artisanPayout;
+        : calculateMarketplaceSplit(payment.amount, commissionPercent)
+            .artisanPayout;
 
     if (!Number.isFinite(payoutAmount) || payoutAmount <= 0) {
       return NextResponse.json(
@@ -153,12 +227,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    
     const [claimedPayment] = await db
       .update(payments)
-      .set({
-        status: "settling",
-      })
+      .set({ status: "settling" })
       .where(
         and(
           eq(payments.id, payment.id),
@@ -184,18 +255,19 @@ export async function POST(req: NextRequest) {
       payoutResult = await initiateBachsArtisanPayout({
         amount: payoutAmount,
         currency: (payment.currency as BachsCurrency) || "NGN",
-        recipientName: artisan?.bankAccountName?.trim() || payment.artisanName,
+        recipientName: artisan.bankAccountName?.trim() || payment.artisanName,
         bankName,
         accountNumber,
         reference: `${payment.reference}-PAYOUT`,
         narration: `Skilled4U Escrow Settlement (${payment.reference})`,
       });
     } catch (payoutError) {
-      // Revert claim so the payout can be safely retried after provider failure
       await db
         .update(payments)
         .set({ status: "escrowed" })
-        .where(and(eq(payments.id, payment.id), eq(payments.status, "settling")));
+        .where(
+          and(eq(payments.id, payment.id), eq(payments.status, "settling"))
+        );
       throw payoutError;
     }
 
@@ -215,7 +287,9 @@ export async function POST(req: NextRequest) {
         .set({
           status: "completed",
           paymentStatus: "released",
+          completedAt: linkedBooking?.completedAt ?? new Date(),
           updatedAt: new Date(),
+          version: sql`${bookings.version} + 1`,
         })
         .where(eq(bookings.id, payment.bookingId));
     }
