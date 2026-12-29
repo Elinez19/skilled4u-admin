@@ -1,12 +1,1 @@
-{
-  "crons": [
-    {
-      "path": "/api/v1/bookings/expire-stale",
-      "schedule": "*/5 * * * *"
-    },
-    {
-      "path": "/api/v1/payments/reconcile",
-      "schedule": "*/15 * * * *"
-    }
-  ]
-}
+{}
