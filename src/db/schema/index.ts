@@ -6,6 +6,7 @@ export * from "./categories";
 export * from "./chat";
 export * from "./emails";
 export * from "./kyc-history";
+export * from "./marketplace";
 export * from "./notifications";
 export * from "./payments";
 export * from "./reviews";

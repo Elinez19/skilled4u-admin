@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { artisans } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth-guard";
 import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
+import { cascadeExpiredBookingOffers } from "@/lib/booking-offers";
 import { notifyBookingLifecycleEvent } from "@/lib/notifications";
 
 /**
@@ -23,6 +24,9 @@ export async function POST(req: NextRequest) {
       if (!adminGuard.ok) return adminGuard.response;
     }
 
+    const cascadedOffersCount = await cascadeExpiredBookingOffers().catch(
+      () => 0
+    );
     const expiredRows = await expireStaleBookingHolds(db);
 
     if (expiredRows.length > 0) {
@@ -55,6 +59,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      cascadedOffersCount,
       expiredCount: expiredRows.length,
       expiredIds: expiredRows.map((r) => r.id),
     });

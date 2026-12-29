@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { payments } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth-guard";
 import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
+import { cascadeExpiredBookingOffers } from "@/lib/booking-offers";
 import {
   executeEscrowRelease,
   executePaymentRefund,
@@ -35,12 +36,18 @@ export async function POST(req: NextRequest) {
 
     const now = new Date();
     const summary = {
+      cascadedOffersCount: 0,
       expiredBookingsCount: 0,
       expiredRefundsTriggered: 0,
       autoReleasedCount: 0,
       autoReleaseErrors: [] as Array<{ paymentId: string; error: string }>,
       syncedPaymentsCount: 0,
     };
+
+    // 0. Advance any overdue Uber-style dispatch offer waves before expiring stale holds
+    summary.cascadedOffersCount = await cascadeExpiredBookingOffers().catch(
+      () => 0
+    );
 
     // 1. Expire stale holds & trigger real refunds for paid expired express offers
     const expiredBookings = await expireStaleBookingHolds(db);

@@ -18,6 +18,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:migrate:support": "tsx src/db/migrate-settings-support.ts",
     "db:migrate:bookings": "tsx src/db/migrate-booking-hardening.ts",
+    "db:migrate:marketplace": "tsx src/db/migrate-marketplace-v2.ts",
     "db:migrate:payments": "tsx src/db/migrate-payments-hardening.ts",
     "db:rotate-kyc": "tsx src/db/rotate-kyc-key.ts",
     "auth:verify": "tsx src/db/verify-auth.ts",
