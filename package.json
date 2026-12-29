@@ -18,16 +18,19 @@
     "db:seed": "tsx src/db/seed.ts",
     "db:migrate:support": "tsx src/db/migrate-settings-support.ts",
     "db:migrate:bookings": "tsx src/db/migrate-booking-hardening.ts",
+    "db:migrate:payments": "tsx src/db/migrate-payments-hardening.ts",
     "db:rotate-kyc": "tsx src/db/rotate-kyc-key.ts",
     "auth:verify": "tsx src/db/verify-auth.ts",
     "auth:verify-reset": "tsx src/db/verify-forgot-reset-password.ts",
     "users:verify": "tsx src/db/verify-user-management.ts",
     "fixes:verify": "tsx src/db/verify-fixes.ts",
     "reviews:verify": "tsx src/db/verify-reviews.ts",
-    "bookings:verify": "tsx src/db/verify-bookings.ts"
+    "bookings:verify": "tsx src/db/verify-bookings.ts",
+    "payments:verify": "tsx src/db/verify-payments.ts"
   },
   "dependencies": {
     "@arcjet/next": "^1.15.0",
+    "@bachs/sdk": "^2.0.0",
     "@neondatabase/serverless": "^1.2.0",
     "better-auth": "^1.7.16",
     "clsx": "^2.1.1",

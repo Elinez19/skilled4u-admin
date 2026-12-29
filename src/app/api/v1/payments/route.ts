@@ -7,6 +7,8 @@ import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
 import { calculateMarketplaceSplit } from "@/lib/bachs";
+import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
+import { executePaymentRefund } from "@/lib/payment-settlement";
 
 const patchPaymentSchema = z.object({
   id: z.string().trim().min(1, "Payment id is required"),
@@ -142,10 +144,36 @@ export async function PATCH(req: NextRequest) {
     if (paymentMethod !== undefined) updateValues.paymentMethod = paymentMethod;
 
     if (amount !== undefined) {
-      const split = calculateMarketplaceSplit(amount);
+      const commissionPercent = await getPlatformCommissionPercent();
+      const split = calculateMarketplaceSplit(amount, commissionPercent);
       updateValues.amount = amount;
       updateValues.platformFee = split.platformFee;
       updateValues.artisanPayout = split.artisanPayout;
+    }
+
+    if (escrowStatus === "refunded") {
+      const refundOutcome = await executePaymentRefund({
+        paymentId: existing.id,
+        reason: `Admin refund initiated by ${adminGuard.auth.user.email}`,
+      });
+      await recordAdminAudit({
+        actorId: adminGuard.auth.user.id,
+        actorEmail: adminGuard.auth.user.email,
+        action: "refund_payment",
+        details: {
+          id: existing.id,
+          reference: existing.reference,
+          refundStatus: refundOutcome.status,
+          message: refundOutcome.message,
+        },
+      });
+      return NextResponse.json({
+        data: refundOutcome.payment || existing,
+        refund: {
+          status: refundOutcome.status,
+          message: refundOutcome.message,
+        },
+      });
     }
 
     if (escrowStatus !== undefined) {
@@ -153,8 +181,6 @@ export async function PATCH(req: NextRequest) {
       if (escrowStatus === "held") {
         updateValues.status = "escrowed";
         updateValues.paidAt = existing.paidAt || new Date();
-      } else if (escrowStatus === "refunded") {
-        updateValues.status = "refunded";
       } else {
         updateValues.status = "initialized";
       }
@@ -168,11 +194,7 @@ export async function PATCH(req: NextRequest) {
 
     if (updated.bookingId && escrowStatus !== undefined) {
       const nextBookingPaymentStatus =
-        escrowStatus === "held"
-          ? "escrowed"
-          : escrowStatus === "refunded"
-            ? "refunded"
-            : "unpaid";
+        escrowStatus === "held" ? "escrowed" : "unpaid";
 
       await db
         .update(bookings)

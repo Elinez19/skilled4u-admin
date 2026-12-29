@@ -199,6 +199,7 @@ export const artisanOnboardingSchema = z.object({
     .regex(artisanKycNumberRegex, "NIN must be an 11-digit number")
     .optional(),
   bankName: z.string().trim().min(2).max(100).optional(),
+  bankCode: z.string().trim().min(2).max(20).optional(),
   bankAccountNumber: z
     .string()
     .trim()

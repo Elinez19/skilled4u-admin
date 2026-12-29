@@ -13,6 +13,7 @@ import {
 import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
+import { executePaymentRefund } from "@/lib/payment-settlement";
 import type { DisputeItem, DisputeStatus } from "@/components/admin/disputes/types";
 
 const createDisputeSchema = z.object({
@@ -440,7 +441,7 @@ export async function PATCH(req: NextRequest) {
     if (reason !== undefined) updateValues.reason = reason;
     if (status !== undefined) updateValues.status = status;
 
-    const updated = await withTransaction(async (tx) => {
+    const disputeTxResult = await withTransaction(async (tx) => {
       const [row] = await tx
         .update(disputes)
         .set(updateValues)
@@ -449,24 +450,39 @@ export async function PATCH(req: NextRequest) {
 
       if (!row) return null;
 
+      let paymentIdToRefund: string | null = null;
+
       // Sync linked booking & escrow when admin resolves a dispute
       if (status === "resolved" && row.bookingId) {
         const now = new Date();
         if (resolutionOutcome === "refund_client") {
           await tx
             .update(payments)
-            .set({ status: "refunded", escrowStatus: "refunded" })
+            .set({ status: "failed" })
             .where(
               and(
                 eq(payments.bookingId, row.bookingId),
-                inArray(payments.status, ["escrowed", "initialized"])
+                eq(payments.status, "initialized")
               )
             );
+          const [heldPayment] = await tx
+            .update(payments)
+            .set({ status: "refund_pending", escrowStatus: "refunded" })
+            .where(
+              and(
+                eq(payments.bookingId, row.bookingId),
+                eq(payments.status, "escrowed")
+              )
+            )
+            .returning({ id: payments.id });
+
+          paymentIdToRefund = heldPayment?.id ?? null;
+
           await tx
             .update(bookings)
             .set({
               status: "cancelled",
-              paymentStatus: "refunded",
+              paymentStatus: heldPayment ? "refund_pending" : "refunded",
               cancellationReason: `Dispute ${row.caseCode} resolved in client's favor`,
               cancelledByRole: "admin",
               cancelledAt: now,
@@ -490,14 +506,25 @@ export async function PATCH(req: NextRequest) {
         }
       }
 
-      return row;
+      return { row, paymentIdToRefund };
     });
 
-    if (!updated) {
+    if (!disputeTxResult) {
       return NextResponse.json(
         { error: "Dispute case not found" },
         { status: 404 }
       );
+    }
+
+    const { row: updated, paymentIdToRefund } = disputeTxResult;
+
+    if (paymentIdToRefund) {
+      await executePaymentRefund({
+        paymentId: paymentIdToRefund,
+        reason: `Dispute ${updated.caseCode} resolved in client's favor`,
+      }).catch((refundErr) => {
+        console.error("Dispute resolution refund error:", refundErr);
+      });
     }
 
     await recordAdminAudit({

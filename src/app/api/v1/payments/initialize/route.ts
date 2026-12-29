@@ -7,12 +7,14 @@ import { bookings, payments } from "@/db/schema";
 import { protectMutationApi } from "@/lib/arcjet";
 import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
 import {
+  formatBachsErrorMessage,
   initializeBachsPayment,
   type BachsCurrency,
   type BachsPaymentMethod,
 } from "@/lib/bachs";
 import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
 import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
+import { recordEscrowFundedLedger } from "@/lib/payment-ledger";
 
 const initializePaymentSchema = z.object({
   bookingId: z.string().trim().min(1).optional().nullable(),
@@ -32,6 +34,7 @@ const initializePaymentSchema = z.object({
     .optional()
     .default("card"),
   callbackUrl: z.string().trim().max(500).optional(),
+  cancelUrl: z.string().trim().max(500).optional(),
   simulateEscrowed: z.boolean().optional(),
 });
 
@@ -41,6 +44,17 @@ const NON_PAYABLE_BOOKING_STATUSES = new Set([
   "completed",
   "disputed",
 ]);
+
+function isSafeCallbackUrl(url: string | undefined, appUrl: string): url is string {
+  if (!url) return false;
+  return (
+    url.startsWith("skilled4u://") ||
+    url.startsWith("skilled4uapp://") ||
+    url.startsWith("skilled4u-customer://") ||
+    url.startsWith("exp://") ||
+    url.startsWith(appUrl)
+  );
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -74,6 +88,7 @@ export async function POST(req: NextRequest) {
       currency,
       paymentMethod,
       callbackUrl,
+      cancelUrl,
       simulateEscrowed,
     } = parsed.data;
 
@@ -96,13 +111,12 @@ export async function POST(req: NextRequest) {
     )
       .trim()
       .toLowerCase();
+    let resolvedClientPhone: string | null = caller.phone || null;
     let resolvedArtisanId = artisanId || null;
     let resolvedArtisanName = artisanName || "";
     let resolvedAmount = amount;
 
-    // Derive authoritative amount & validate booking state server-side when bookingId is supplied
     if (bookingId) {
-      // Ensure stale holds are expired before allowing checkout
       await expireStaleBookingHolds(db).catch(() => {});
 
       const [booking] = await db
@@ -173,7 +187,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Check existing active payment for this booking (idempotent reuse or double-pay block)
       const [existingActive] = await db
         .select()
         .from(payments)
@@ -205,13 +218,15 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // Reuse existing initialized checkout session idempotently
         return NextResponse.json(
           {
             data: existingActive,
             checkout: {
               reference: existingActive.reference,
               checkoutUrl: existingActive.checkoutUrl,
+              checkoutSessionId:
+                existingActive.bachsCheckoutSessionId ||
+                existingActive.bachsTransactionId,
               transactionId: existingActive.bachsTransactionId,
               currency: existingActive.currency,
               amount: existingActive.amount,
@@ -236,6 +251,7 @@ export async function POST(req: NextRequest) {
       resolvedArtisanName = booking.artisanName;
       resolvedClientName = booking.clientName;
       resolvedClientEmail = booking.clientEmail.toLowerCase();
+      resolvedClientPhone = booking.clientPhone || resolvedClientPhone;
     }
 
     if (
@@ -256,26 +272,24 @@ export async function POST(req: NextRequest) {
     const commissionPercent = await getPlatformCommissionPercent();
     const reference = `BCHS-S4U-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const isAllowedCallback =
-      typeof callbackUrl === "string" &&
-      (callbackUrl.startsWith("skilled4u://") ||
-        callbackUrl.startsWith("skilled4uapp://") ||
-        callbackUrl.startsWith("skilled4u-customer://") ||
-        callbackUrl.startsWith("exp://") ||
-        callbackUrl.startsWith(appUrl));
-    const resolvedCallbackUrl = isAllowedCallback
+    const resolvedCallbackUrl = isSafeCallbackUrl(callbackUrl, appUrl)
       ? callbackUrl
       : isAdmin
         ? `${appUrl}/admin/payments`
         : appUrl;
+    const resolvedCancelUrl = isSafeCallbackUrl(cancelUrl, appUrl)
+      ? cancelUrl
+      : resolvedCallbackUrl;
 
     const bachsResult = await initializeBachsPayment({
       amount: resolvedAmount,
       currency: currency as BachsCurrency,
       customerEmail: resolvedClientEmail,
       customerName: resolvedClientName,
+      customerPhone: resolvedClientPhone,
       reference,
       callbackUrl: resolvedCallbackUrl,
+      cancelUrl: resolvedCancelUrl,
       paymentMethods: [paymentMethod as BachsPaymentMethod],
       commissionPercent,
       metadata: {
@@ -298,6 +312,7 @@ export async function POST(req: NextRequest) {
           id: `pay_${crypto.randomUUID()}`,
           reference,
           bachsTransactionId: bachsResult.data.transactionId,
+          bachsCheckoutSessionId: bachsResult.data.checkoutSessionId,
           bookingId: bookingId || null,
           clientName: resolvedClientName,
           clientEmail: resolvedClientEmail,
@@ -312,6 +327,9 @@ export async function POST(req: NextRequest) {
           escrowStatus: initialEscrowStatus,
           checkoutUrl: bachsResult.data.checkoutUrl,
           paidAt: initialStatus === "escrowed" ? new Date() : null,
+          metadata: {
+            gatewayMode: bachsResult.data.mode,
+          },
         })
         .returning();
       createdPayment = inserted;
@@ -340,6 +358,9 @@ export async function POST(req: NextRequest) {
                 checkout: {
                   reference: existing.reference,
                   checkoutUrl: existing.checkoutUrl,
+                  checkoutSessionId:
+                    existing.bachsCheckoutSessionId ||
+                    existing.bachsTransactionId,
                   transactionId: existing.bachsTransactionId,
                   currency: existing.currency,
                   amount: existing.amount,
@@ -363,15 +384,25 @@ export async function POST(req: NextRequest) {
       throw insertErr;
     }
 
-    if (bookingId && initialStatus === "escrowed") {
-      await db
-        .update(bookings)
-        .set({
-          paymentStatus: "escrowed",
-          holdExpiresAt: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(bookings.id, bookingId));
+    if (initialStatus === "escrowed" && createdPayment) {
+      await recordEscrowFundedLedger(db, {
+        paymentId: createdPayment.id,
+        bookingId: createdPayment.bookingId,
+        reference: createdPayment.reference,
+        amount: createdPayment.amount,
+        currency: createdPayment.currency,
+      });
+
+      if (bookingId) {
+        await db
+          .update(bookings)
+          .set({
+            paymentStatus: "escrowed",
+            holdExpiresAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(bookings.id, bookingId));
+      }
     }
 
     return NextResponse.json(
@@ -384,7 +415,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     console.error("POST /api/v1/payments/initialize error:", error);
     return NextResponse.json(
-      { error: "Failed to initialize Bachs.io payment" },
+      { error: formatBachsErrorMessage(error) },
       { status: 500 }
     );
   }

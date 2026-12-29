@@ -18,10 +18,12 @@ export interface UsePaymentsEscrowReturn {
   items: PaymentRow[];
   setItems: React.Dispatch<React.SetStateAction<PaymentRow[]>>;
   releasingId: string | null;
+  verifyingId: string | null;
   saving: boolean;
   savedBanner: string | null;
   notifySaved: (msg: string) => void;
   handleReleaseEscrow: (paymentId: string) => Promise<PaymentActionResult>;
+  verifyPayment: (paymentId: string) => Promise<PaymentActionResult>;
   updateEscrowState: (
     paymentId: string,
     nextEscrow: Exclude<EscrowStateOption, "released">
@@ -48,6 +50,7 @@ export function usePaymentsEscrow(
   const router = useRouter();
   const [items, setItems] = useState<PaymentRow[]>(initialPayments);
   const [releasingId, setReleasingId] = useState<string | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
@@ -96,7 +99,10 @@ export function usePaymentsEscrow(
         }
         setItems((prev) => prev.map((p) => (p.id === paymentId ? json.data : p)));
         router.refresh();
-        const msg = "Artisan 90% payout released from escrow";
+        const isSettling = json?.data?.status === "settling";
+        const msg = isSettling
+          ? "Artisan 90% payout queued with Bachs.io (awaiting NIP settlement)"
+          : "Artisan 90% payout released from escrow";
         notifySaved(msg);
         return { ok: true, message: msg };
       } catch {
@@ -107,6 +113,43 @@ export function usePaymentsEscrow(
         };
       } finally {
         setReleasingId(null);
+      }
+    },
+    [notifySaved, router]
+  );
+
+  const verifyPayment = useCallback(
+    async (paymentId: string): Promise<PaymentActionResult> => {
+      setVerifyingId(paymentId);
+      try {
+        const res = await fetch(
+          `/api/v1/payments/${encodeURIComponent(paymentId)}/verify`,
+          { method: "GET" }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = json?.error || "Failed to verify payment with Bachs.io";
+          notifySaved(`Error: ${msg}`);
+          return { ok: false, message: msg };
+        }
+        if (json.data) {
+          setItems((prev) =>
+            prev.map((p) => (p.id === paymentId ? json.data : p))
+          );
+        }
+        router.refresh();
+        const msg = json.synced
+          ? `Synced with Bachs.io — status is now "${json.data?.status}"`
+          : `Checked Bachs.io (${json.gatewayStatus || json.data?.status || "unchanged"})`;
+        notifySaved(msg);
+        return { ok: true, message: msg };
+      } catch {
+        return {
+          ok: false,
+          message: "Network error verifying payment with Bachs.io",
+        };
+      } finally {
+        setVerifyingId(null);
       }
     },
     [notifySaved, router]
@@ -355,10 +398,12 @@ export function usePaymentsEscrow(
     items,
     setItems,
     releasingId,
+    verifyingId,
     saving,
     savedBanner,
     notifySaved,
     handleReleaseEscrow,
+    verifyPayment,
     updateEscrowState,
     deletePayment,
     recordBookingDeposit,

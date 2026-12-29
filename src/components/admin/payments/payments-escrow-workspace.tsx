@@ -36,18 +36,22 @@ export interface PaymentsEscrowWorkspaceProps {
   initialPayments: PaymentRow[];
   bookings?: PaymentBookingOption[];
   initialStatusFilter?: EscrowFilter | null;
+  gatewayMode?: "live" | "bachs_sandbox" | "mock_sandbox";
 }
 
 export function PaymentsEscrowWorkspace({
   initialPayments,
   bookings = [],
   initialStatusFilter = null,
+  gatewayMode = "mock_sandbox",
 }: PaymentsEscrowWorkspaceProps) {
   const {
     items,
     releasingId,
+    verifyingId,
     saving,
     handleReleaseEscrow,
+    verifyPayment,
     updateEscrowState,
     deletePayment,
     recordBookingDeposit,
@@ -153,7 +157,13 @@ export function PaymentsEscrowWorkspace({
   return (
     <div className="space-y-3 sm:space-y-4">
       <AdminHeroBanner
-        eyebrow="Escrow & 90/10 Artisan Payouts"
+        eyebrow={
+          gatewayMode === "live"
+            ? "Bachs.io Live • Escrow & 90/10 Payouts"
+            : gatewayMode === "bachs_sandbox"
+              ? "Bachs.io Sandbox • Escrow & 90/10 Payouts"
+              : "Local Mock Mode (Set BACHS_SECRET_KEY) • Escrow & 90/10 Payouts"
+        }
         eyebrowIcon="dot"
         headline="Payments & Escrow."
         highlightWords={["Payments", "Escrow."]}
@@ -365,7 +375,16 @@ export function PaymentsEscrowWorkspace({
             : null
         }
         releasing={releasingId === viewingPayment?.id}
+        verifying={verifyingId === viewingPayment?.id}
         onRequestRelease={(pay) => setConfirmRelease(pay)}
+        onVerifyWithBachs={async (pay) => {
+          const result = await verifyPayment(pay.id);
+          if (result.ok) {
+            toast.info("Bachs.io Sync", result.message);
+          } else {
+            toast.error("Sync Failed", result.message);
+          }
+        }}
       />
 
       <AdminDialogModal

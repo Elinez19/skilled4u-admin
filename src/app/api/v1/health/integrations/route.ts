@@ -2,6 +2,7 @@ import { NextRequest, NextResponse, connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requireAdmin } from "@/lib/auth-guard";
+import { getBachsConfigStatus } from "@/lib/bachs";
 import { isLiveResendConfigured } from "@/lib/resend";
 
 function isPlaceholderOrUnset(val: string | undefined): boolean {
@@ -34,10 +35,7 @@ export async function GET(req: NextRequest) {
     databaseStatus = "error";
   }
 
-  const bachsKeyLive = !isPlaceholderOrUnset(process.env.BACHS_SECRET_KEY);
-  const bachsWebhookLive = !isPlaceholderOrUnset(
-    process.env.BACHS_WEBHOOK_SECRET
-  );
+  const bachsStatus = getBachsConfigStatus();
   const arcjetRaw = (process.env.ARCJET_KEY || "").trim();
   const arcjetLive =
     arcjetRaw.startsWith("ajkey_") &&
@@ -59,9 +57,13 @@ export async function GET(req: NextRequest) {
         provider: "Neon PostgreSQL",
       },
       payments: {
-        status: bachsKeyLive && bachsWebhookLive ? "live" : "sandbox",
-        secretKeyConfigured: bachsKeyLive,
-        webhookSecretConfigured: bachsWebhookLive,
+        provider: "Bachs.io",
+        status: bachsStatus.mode,
+        environment: bachsStatus.environment,
+        baseUrl: bachsStatus.baseUrl,
+        secretKeyConfigured: bachsStatus.secretKeyConfigured,
+        webhookSecretConfigured: bachsStatus.webhookSecretConfigured,
+        ready: bachsStatus.ready,
       },
       email: {
         status: resendLive ? "live" : "dev_log_only",

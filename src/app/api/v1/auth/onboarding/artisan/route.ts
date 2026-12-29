@@ -21,6 +21,7 @@ import {
 } from "@/lib/notifications";
 import { protectMutationApi } from "@/lib/arcjet";
 import { artisanOnboardingSchema } from "@/lib/validators/auth";
+import { resolveFallbackBankCode } from "@/lib/nigerian-banks";
 import { db } from "@/db";
 import { artisans, user as userTable } from "@/db/schema";
 
@@ -108,6 +109,7 @@ export async function POST(req: NextRequest) {
       longitude,
       ninNumber,
       bankName,
+      bankCode,
       bankAccountNumber,
       bankAccountName,
       kycSelfieUrl,
@@ -329,12 +331,24 @@ export async function POST(req: NextRequest) {
 
     const effectiveBankName =
       bankName?.trim() || existingArtisan?.bankName || null;
+    const effectiveBankCode =
+      bankCode?.trim() ||
+      existingArtisan?.bankCode ||
+      resolveFallbackBankCode(effectiveBankName);
     const effectiveBankNumber =
       bankAccountNumber?.trim() || existingArtisan?.bankAccountNumber || null;
     const effectiveBankAccountName =
       bankAccountName?.trim() ||
       existingArtisan?.bankAccountName ||
       resolvedName;
+    const onboardingBankChanged = Boolean(
+      existingArtisan &&
+        ((bankName && bankName.trim() !== (existingArtisan.bankName || "").trim()) ||
+          (bankCode && bankCode.trim() !== (existingArtisan.bankCode || "").trim()) ||
+          (bankAccountNumber &&
+            bankAccountNumber.trim() !==
+              (existingArtisan.bankAccountNumber || "").trim()))
+    );
 
     const effectiveGuarantorName =
       guarantorName?.trim() || existingArtisan?.guarantorName || null;
@@ -534,6 +548,7 @@ export async function POST(req: NextRequest) {
             ? termsVersion || CURRENT_TERMS_VERSION
             : null,
           bankName: effectiveBankName,
+          bankCode: effectiveBankCode,
           bankAccountNumber: effectiveBankNumber,
           bankAccountName: effectiveBankAccountName,
           bankVerified: false,
@@ -606,10 +621,18 @@ export async function POST(req: NextRequest) {
               }
             : {}),
           ...(effectiveBankName ? { bankName: effectiveBankName } : {}),
+          ...(effectiveBankCode ? { bankCode: effectiveBankCode } : {}),
           ...(effectiveBankNumber
             ? { bankAccountNumber: effectiveBankNumber }
             : {}),
           bankAccountName: effectiveBankAccountName,
+          ...(onboardingBankChanged
+            ? {
+                bachsPayoutDestinationId: null,
+                bankAccountVerifiedName: null,
+                bankVerified: false,
+              }
+            : {}),
           ...(isKycStep
             ? {
                 kycIdType,

@@ -8,6 +8,7 @@ import {
 import { AdminLoadingState } from "@/components/admin/ui/admin-loading-state";
 import { db } from "@/db";
 import { bookings, payments } from "@/db/schema";
+import { getBachsRuntimeMode } from "@/lib/bachs";
 
 interface SearchParamsInput {
   status?: string | string[];
@@ -58,6 +59,7 @@ async function PaymentsLoader({
       initialPayments={paymentRows}
       bookings={bookingOptions}
       initialStatusFilter={parseInitialStatus(resolvedParams.status)}
+      gatewayMode={getBachsRuntimeMode()}
     />
   );
 }

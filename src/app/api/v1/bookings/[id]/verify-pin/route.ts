@@ -12,6 +12,7 @@ import {
   verifyHandshakePin,
 } from "@/lib/booking-pin";
 import { notifyBookingLifecycleEvent } from "@/lib/notifications";
+import { scheduleAutoReleaseForCompletedBooking } from "@/lib/payment-settlement";
 
 const verifyPinSchema = z.object({
   pin: z
@@ -250,6 +251,10 @@ export async function POST(
     }
 
     const done = completedBooking as BookingRow;
+    await scheduleAutoReleaseForCompletedBooking(
+      done.id,
+      done.completedAt ?? new Date()
+    );
     void notifyBookingLifecycleEvent({
       event: "completed",
       bookingId: done.id,

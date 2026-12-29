@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, CalendarCheck, Send, Wrench } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CalendarCheck,
+  RefreshCw,
+  Send,
+  Wrench,
+} from "lucide-react";
 import {
   AdminDetailGrid,
   AdminDetailModal,
@@ -18,7 +25,9 @@ export interface PaymentDetailModalProps {
   onClose: () => void;
   linkedBooking: PaymentBookingOption | null;
   releasing: boolean;
+  verifying?: boolean;
   onRequestRelease: (payment: PaymentRow) => void;
+  onVerifyWithBachs?: (payment: PaymentRow) => void;
 }
 
 /**
@@ -30,11 +39,17 @@ export function PaymentDetailModal({
   onClose,
   linkedBooking,
   releasing,
+  verifying = false,
   onRequestRelease,
+  onVerifyWithBachs,
 }: PaymentDetailModalProps) {
   if (!payment) return null;
 
-  const canRelease = payment.escrowStatus === "held";
+  const canRelease =
+    payment.escrowStatus === "held" && payment.status === "escrowed";
+  const canSync =
+    Boolean(onVerifyWithBachs) &&
+    (payment.status === "initialized" || payment.status === "settling");
 
   return (
     <AdminDetailModal
@@ -51,6 +66,19 @@ export function PaymentDetailModal({
           <CtaButton variant="secondary" size="xs" onClick={onClose}>
             Close
           </CtaButton>
+          {canSync && onVerifyWithBachs && (
+            <CtaButton
+              variant="secondary"
+              size="xs"
+              disabled={verifying}
+              onClick={() => onVerifyWithBachs(payment)}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${verifying ? "animate-spin" : ""}`}
+              />
+              <span>{verifying ? "Syncing..." : "Sync with Bachs"}</span>
+            </CtaButton>
+          )}
           {canRelease && (
             <CtaButton
               variant="primary"
@@ -92,11 +120,45 @@ export function PaymentDetailModal({
           },
           { label: "Customer", value: `${payment.clientName} (${payment.clientEmail})` },
           {
-            label: "Gateway Reference",
-            value: payment.bachsTransactionId || "Manual / Sandbox",
+            label: "Gateway Status",
+            value: payment.status.replace(/_/g, " ").toUpperCase(),
           },
+          {
+            label: "Checkout / Charge ID",
+            value:
+              payment.bachsChargeId ||
+              payment.bachsCheckoutSessionId ||
+              payment.bachsTransactionId ||
+              "Manual / Local Sandbox",
+          },
+          ...(payment.bachsPayoutId
+            ? [
+                {
+                  label: "Bachs Payout ID",
+                  value: payment.bachsPayoutId,
+                },
+              ]
+            : []),
+          ...(payment.bachsRefundId
+            ? [
+                {
+                  label: "Bachs Refund ID",
+                  value: payment.bachsRefundId,
+                },
+              ]
+            : []),
         ]}
       />
+
+      {payment.payoutFailureReason && (
+        <div className="flex items-start gap-2 rounded-2xl border border-accent-error/30 bg-accent-error/5 p-3 text-xs text-accent-error">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-display font-extrabold">Gateway Notice</p>
+            <p className="font-medium">{payment.payoutFailureReason}</p>
+          </div>
+        </div>
+      )}
 
       {/* Connected Booking */}
       <div className="rounded-2xl border-2 border-brand-100 bg-white/90 p-3.5 space-y-2">

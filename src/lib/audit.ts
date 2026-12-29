@@ -20,6 +20,8 @@ export interface RecordAdminAuditInput {
     | "delete_settings"
     | "update_payment"
     | "delete_payment"
+    | "release_escrow"
+    | "refund_payment"
     | "manage_support_ticket"
     | "manage_dispute"
     | "manage_review";

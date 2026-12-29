@@ -510,7 +510,7 @@ export async function expireStaleBookingHolds(
         .where(inArray(bookings.id, paidExpiredIds));
       await executor
         .update(payments)
-        .set({ escrowStatus: "refunded", status: "refunded" })
+        .set({ escrowStatus: "refunded", status: "refund_pending" })
         .where(
           and(
             inArray(payments.bookingId, paidExpiredIds),

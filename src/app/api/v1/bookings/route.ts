@@ -42,6 +42,10 @@ import {
 } from "@/lib/booking-pricing";
 import { isArtisanVerified } from "@/lib/kyc-lifecycle";
 import { notifyBookingLifecycleEvent } from "@/lib/notifications";
+import {
+  executePaymentRefund,
+  scheduleAutoReleaseForCompletedBooking,
+} from "@/lib/payment-settlement";
 
 const BOOKING_STATUSES = [
   "pending",
@@ -901,6 +905,7 @@ export async function PATCH(req: NextRequest) {
       updated: BookingRow;
       previousStatus: string;
       artisanUserId: string | null;
+      escrowedPaymentIdToRefund: string | null;
     };
 
     try {
@@ -1262,7 +1267,8 @@ export async function PATCH(req: NextRequest) {
           }
         }
 
-        // 4. Side effects on cancellation: void initialized checkout & refund held escrow!
+        // 4. Side effects on cancellation: void initialized checkout & queue real gateway refund for held escrow!
+        let escrowedPaymentIdToRefund: string | null = null;
         if (data.status === "cancelled" && existingBooking.status !== "cancelled") {
           await tx
             .update(payments)
@@ -1274,10 +1280,10 @@ export async function PATCH(req: NextRequest) {
               )
             );
 
-          const [refundedPay] = await tx
+          const [heldPay] = await tx
             .update(payments)
             .set({
-              status: "refunded",
+              status: "refund_pending",
               escrowStatus: "refunded",
             })
             .where(
@@ -1289,8 +1295,9 @@ export async function PATCH(req: NextRequest) {
             )
             .returning({ id: payments.id });
 
-          if (refundedPay) {
-            updateData.paymentStatus = "refunded";
+          if (heldPay) {
+            escrowedPaymentIdToRefund = heldPay.id;
+            updateData.paymentStatus = "refund_pending";
           }
         }
 
@@ -1332,6 +1339,7 @@ export async function PATCH(req: NextRequest) {
           updated,
           previousStatus: existingBooking.status,
           artisanUserId: targetArtisan.userId,
+          escrowedPaymentIdToRefund,
         };
       });
     } catch (txError) {
@@ -1374,6 +1382,29 @@ export async function PATCH(req: NextRequest) {
       }
 
       throw txError;
+    }
+
+    // Trigger real gateway refund if an escrowed booking was cancelled
+    if (txResult.escrowedPaymentIdToRefund) {
+      await executePaymentRefund({
+        paymentId: txResult.escrowedPaymentIdToRefund,
+        reason:
+          txResult.updated.cancellationReason ||
+          `Booking ${txResult.updated.bookingCode} cancelled`,
+      }).catch((refundErr) => {
+        console.error("Booking cancellation refund error:", refundErr);
+      });
+    }
+
+    // Arm the 48h DISPUTE_HOLD_WINDOW auto-release timer when booking transitions to completed
+    if (
+      data.status === "completed" &&
+      txResult.previousStatus !== "completed"
+    ) {
+      await scheduleAutoReleaseForCompletedBooking(
+        txResult.updated.id,
+        txResult.updated.completedAt ?? new Date()
+      );
     }
 
     // Dispatch counterparty notification when status changes

@@ -35,6 +35,7 @@ const patchArtisanMeSchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   bankName: z.string().trim().min(2).max(100).optional(),
+  bankCode: z.string().trim().min(2).max(20).optional(),
   bankAccountNumber: z
     .string()
     .trim()
@@ -283,6 +284,8 @@ export async function PATCH(req: NextRequest) {
     const bankChanged =
       (data.bankName !== undefined &&
         data.bankName.trim() !== (existing.bankName || "").trim()) ||
+      (data.bankCode !== undefined &&
+        data.bankCode.trim() !== (existing.bankCode || "").trim()) ||
       (data.bankAccountNumber !== undefined &&
         data.bankAccountNumber.trim() !==
           (existing.bankAccountNumber || "").trim()) ||
@@ -291,11 +294,18 @@ export async function PATCH(req: NextRequest) {
           (existing.bankAccountName || "").trim());
 
     if (data.bankName !== undefined) updateValues.bankName = data.bankName;
+    if (data.bankCode !== undefined) updateValues.bankCode = data.bankCode;
     if (data.bankAccountNumber !== undefined) {
       updateValues.bankAccountNumber = data.bankAccountNumber;
     }
     if (data.bankAccountName !== undefined) {
       updateValues.bankAccountName = data.bankAccountName;
+    }
+
+    if (bankChanged) {
+      // Invalidate any previously registered Bachs payout destination whenever bank details change
+      updateValues.bachsPayoutDestinationId = null;
+      updateValues.bankAccountVerifiedName = null;
     }
 
     let triggeredReverification = false;
