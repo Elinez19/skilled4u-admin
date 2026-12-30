@@ -987,20 +987,16 @@ export function AdminChatWorkspace({
         <AdminSelectField
           label="Recipient (Client or Artisan)"
           value={targetUserId}
-          onChange={(e) => setTargetUserId(e.target.value)}
-          required
-        >
-          {users.length === 0 ? (
-            <option value="">No users available</option>
-          ) : (
-            users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name} ({u.role === "artisan" ? "Artisan Pro" : "Client"}) ·{" "}
-                {u.email}
-              </option>
-            ))
-          )}
-        </AdminSelectField>
+          onChange={setTargetUserId}
+          options={
+            users.length === 0
+              ? [{ id: "", label: "No users available" }]
+              : users.map((u) => ({
+                  id: u.id,
+                  label: `${u.name} (${u.role === "artisan" ? "Artisan Pro" : "Client"}) · ${u.email}`,
+                }))
+          }
+        />
 
         <AdminTextField
           label="Topic / Subject (Optional)"

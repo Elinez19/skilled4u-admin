@@ -135,7 +135,7 @@ export async function POST(req: NextRequest) {
     let matchedPaymentId: string | null = null;
     let eventStatus: "processed" | "ignored" | "failed" = "processed";
     let errorMessage: string | null = null;
-    let responsePayload: Record<string, unknown> = {
+    const responsePayload: Record<string, unknown> = {
       received: true,
       event: eventType,
       eventId: providerEventId,
