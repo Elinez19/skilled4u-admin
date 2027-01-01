@@ -80,7 +80,7 @@ export function resolvePublicAppUrl(req?: NextRequest): string {
     ];
     for (const candidate of prodCandidates) {
       if (candidate && !isLocalhostOrigin(candidate)) {
-        return candidate;
+        return candidate.replace(/^http:\/\//i, "https://");
       }
     }
     return FALLBACK_PRODUCTION_URL;

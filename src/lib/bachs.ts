@@ -117,8 +117,19 @@ export interface InitiateBachsRefundResult {
 const DEFAULT_SANDBOX_BASE_URL = "https://sandbox-api.bachs.io";
 const DEFAULT_LIVE_BASE_URL = "https://api.bachs.io";
 
+function readCleanEnv(name: string): string {
+  const raw = (process.env[name] || "").replace(/[\r\n]+/g, "").trim();
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
+}
+
 export function isPlaceholderBachsSecret(val: string | undefined): boolean {
-  const trimmed = (val || "").trim();
+  const trimmed = (val || "").replace(/[\r\n]+/g, "").trim();
   if (!trimmed) return true;
   return (
     trimmed.includes("placeholder") ||
@@ -138,7 +149,7 @@ export function isPlaceholderBachsSecret(val: string | undefined): boolean {
  * - unset/placeholder -> `"mock_sandbox"` (ONLY allowed in non-production)
  */
 export function getBachsRuntimeMode(): BachsRuntimeMode {
-  const rawKey = (process.env.BACHS_SECRET_KEY || "").trim();
+  const rawKey = readCleanEnv("BACHS_SECRET_KEY");
   if (isPlaceholderBachsSecret(rawKey)) {
     return "mock_sandbox";
   }
@@ -149,22 +160,28 @@ export function getBachsRuntimeMode(): BachsRuntimeMode {
     return "bachs_sandbox";
   }
   // Respect BACHS_ENV if a non-standard key format is ever provided
-  return process.env.BACHS_ENV?.trim().toLowerCase() === "live"
+  return readCleanEnv("BACHS_ENV").toLowerCase() === "live"
     ? "live"
     : "bachs_sandbox";
 }
 
 export function getBachsBaseUrl(mode = getBachsRuntimeMode()): string {
-  const override = (process.env.BACHS_API_URL || "").trim();
+  const override = readCleanEnv("BACHS_API_URL");
   if (override) {
     // Strip trailing /v1 because @bachs/sdk appends /v1/... paths itself
     const normalized = override.replace(/\/+$/, "").replace(/\/v1$/, "");
-    // Guard against accidentally pairing a sandbox key with live default URL from legacy .env
+    // Guard against accidentally pairing a sandbox key with live URL or live key with sandbox URL
     if (
       mode === "bachs_sandbox" &&
       normalized === DEFAULT_LIVE_BASE_URL
     ) {
       return DEFAULT_SANDBOX_BASE_URL;
+    }
+    if (
+      mode === "live" &&
+      normalized === DEFAULT_SANDBOX_BASE_URL
+    ) {
+      return DEFAULT_LIVE_BASE_URL;
     }
     return normalized;
   }
@@ -175,7 +192,7 @@ export function getBachsConfigStatus() {
   const mode = getBachsRuntimeMode();
   const secretKeyConfigured = mode !== "mock_sandbox";
   const webhookSecretConfigured = !isPlaceholderBachsSecret(
-    process.env.BACHS_WEBHOOK_SECRET
+    readCleanEnv("BACHS_WEBHOOK_SECRET")
   );
   return {
     mode,
@@ -209,7 +226,7 @@ export function getBachsClient(): Bachs | null {
     return null;
   }
 
-  const apiKey = (process.env.BACHS_SECRET_KEY || "").trim();
+  const apiKey = readCleanEnv("BACHS_SECRET_KEY");
   const baseUrl = getBachsBaseUrl(mode);
   const keyHash = crypto.createHash("sha256").update(apiKey).digest("hex").slice(0, 16);
 
@@ -438,9 +455,9 @@ export async function listBachsNigerianBanks(): Promise<{
     };
   }
 
-  const client = getBachsClient();
-  if (client) {
-    try {
+  try {
+    const client = getBachsClient();
+    if (client) {
       const res = await client.banks.list({ country: "NG" });
       if (Array.isArray(res.banks) && res.banks.length > 0) {
         cachedNgBanks = {
@@ -452,9 +469,9 @@ export async function listBachsNigerianBanks(): Promise<{
           source: "bachs",
         };
       }
-    } catch (err) {
-      console.warn("Bachs list banks failed, using fallback catalog:", err);
     }
+  } catch (err) {
+    console.warn("Bachs list banks failed, using fallback catalog:", err);
   }
 
   return {
@@ -648,7 +665,7 @@ export async function initiateBachsRefund(
     };
   }
 
-  const secretKey = (process.env.BACHS_SECRET_KEY || "").trim();
+  const secretKey = readCleanEnv("BACHS_SECRET_KEY");
   const baseUrl = getBachsBaseUrl(mode);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
@@ -754,7 +771,7 @@ export function verifyAndConstructBachsWebhookEvent(
   rawBody: string,
   headers: WebhookHeaders
 ): WebhookEvent {
-  const secret = (process.env.BACHS_WEBHOOK_SECRET || "").trim();
+  const secret = readCleanEnv("BACHS_WEBHOOK_SECRET");
   if (!secret || isPlaceholderBachsSecret(secret)) {
     throw new BachsWebhookError("BACHS_WEBHOOK_SECRET is not configured.");
   }
