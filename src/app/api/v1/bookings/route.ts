@@ -971,14 +971,16 @@ export async function PATCH(req: NextRequest) {
           );
         }
 
-        // Check if this pending booking already expired before allowing accept/start
+        // Check if this unpaid pending/accepted booking already expired before allowing accept/start
         const now = new Date();
         if (
-          existingBooking.status === "pending" &&
+          (existingBooking.status === "pending" ||
+            existingBooking.status === "accepted") &&
           ((existingBooking.paymentStatus === "unpaid" &&
             existingBooking.holdExpiresAt &&
             existingBooking.holdExpiresAt.getTime() <= now.getTime()) ||
-            (existingBooking.bookingMode === "express" &&
+            (existingBooking.status === "pending" &&
+              existingBooking.bookingMode === "express" &&
               existingBooking.offerExpiresAt &&
               existingBooking.offerExpiresAt.getTime() <= now.getTime())) &&
           data.status &&

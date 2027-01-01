@@ -13,9 +13,9 @@ import { decryptHandshakePin } from "@/lib/booking-pin";
 
 export const DEFAULT_DURATION_MINUTES = 120; // 2 hours
 export const DEFAULT_BUFFER_MINUTES = 30; // 30-min travel / turnaround buffer
-export const EXPRESS_HOLD_TTL_MINUTES = 5;
+export const EXPRESS_HOLD_TTL_MINUTES = 10;
 export const SCHEDULED_HOLD_TTL_MINUTES = 15;
-export const EXPRESS_OFFER_TTL_MINUTES = 2;
+export const EXPRESS_OFFER_TTL_MINUTES = 5;
 export const MAX_CONCURRENT_PENDING_PER_CLIENT = 2;
 export const MAX_BOOKING_ADVANCE_DAYS = 60;
 export const MIN_SCHEDULED_LEAD_MINUTES = 15;
@@ -187,9 +187,8 @@ export function parseBookingTimeWindow(params: {
     const holdExpiresAt = new Date(
       now.getTime() + EXPRESS_HOLD_TTL_MINUTES * 60_000
     );
-    const offerExpiresAt = new Date(
-      now.getTime() + EXPRESS_OFFER_TTL_MINUTES * 60_000
-    );
+    // Keep offerExpiresAt null until escrow is funded so customers aren't expired mid-checkout;
+    // Pay-After-Accept dispatch waves explicitly set offerExpiresAt in POST /api/v1/bookings/dispatch.
     return {
       ok: true,
       window: {
@@ -201,7 +200,7 @@ export function parseBookingTimeWindow(params: {
         durationMinutes,
         bufferMinutes,
         holdExpiresAt,
-        offerExpiresAt,
+        offerExpiresAt: null,
       },
     };
   }
@@ -443,8 +442,8 @@ export function validateBookingTransition(params: {
 }
 
 /**
- * Atomically expires stale pending bookings (whose holdExpiresAt or offerExpiresAt has elapsed)
- * for a specific artisan (or globally when artisanId is omitted).
+ * Atomically expires stale pending/accepted unpaid bookings whose holdExpiresAt
+ * (or pending express offerExpiresAt) has elapsed for a specific artisan (or globally).
  * Also voids any lingering "initialized" payment records on expired bookings.
  */
 export async function expireStaleBookingHolds(
@@ -454,22 +453,20 @@ export async function expireStaleBookingHolds(
   const now = new Date();
   const expiryCondition = or(
     and(
+      inArray(bookings.status, ["pending", "accepted"]),
       eq(bookings.paymentStatus, "unpaid"),
       lte(bookings.holdExpiresAt, now)
     ),
     and(
+      eq(bookings.status, "pending"),
       eq(bookings.bookingMode, "express"),
       lte(bookings.offerExpiresAt, now)
     )
   );
 
   const whereClause = artisanId
-    ? and(
-        eq(bookings.artisanId, artisanId),
-        eq(bookings.status, "pending"),
-        expiryCondition
-      )
-    : and(eq(bookings.status, "pending"), expiryCondition);
+    ? and(eq(bookings.artisanId, artisanId), expiryCondition)
+    : expiryCondition;
 
   const expiredRows = await executor
     .update(bookings)

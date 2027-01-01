@@ -7,8 +7,12 @@ import { protectMutationApi } from "@/lib/arcjet";
 import { recordAdminAudit } from "@/lib/audit";
 import { normalizeUserRole, requireAdmin, requireAuth } from "@/lib/auth-guard";
 import { calculateMarketplaceSplit } from "@/lib/bachs";
+import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
 import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
-import { executePaymentRefund } from "@/lib/payment-settlement";
+import {
+  executePaymentRefund,
+  syncPaymentWithBachs,
+} from "@/lib/payment-settlement";
 
 const patchPaymentSchema = z.object({
   id: z.string().trim().min(1, "Payment id is required"),
@@ -65,11 +69,40 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ data: rows });
     }
 
+    await expireStaleBookingHolds(db).catch(() => {});
+
     const rows = await db
       .select()
       .from(payments)
       .where(sql`lower(${payments.clientEmail}) = ${caller.email.toLowerCase()}`)
       .orderBy(desc(payments.createdAt));
+
+    // Opportunistically reconcile up to 2 recent initialized checkouts so delayed webhooks self-heal
+    const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+    const recentPending = rows
+      .filter(
+        (r) =>
+          r.status === "initialized" &&
+          new Date(r.createdAt).getTime() >= twoHoursAgo
+      )
+      .slice(0, 2);
+
+    if (recentPending.length > 0) {
+      const syncedMap = new Map<string, (typeof rows)[number]>();
+      await Promise.all(
+        recentPending.map(async (pay) => {
+          const res = await syncPaymentWithBachs(pay).catch(() => null);
+          if (res?.synced && res.payment) {
+            syncedMap.set(res.payment.id, res.payment);
+          }
+        })
+      );
+      if (syncedMap.size > 0) {
+        return NextResponse.json({
+          data: rows.map((r) => syncedMap.get(r.id) ?? r),
+        });
+      }
+    }
 
     return NextResponse.json({ data: rows });
   } catch (error) {

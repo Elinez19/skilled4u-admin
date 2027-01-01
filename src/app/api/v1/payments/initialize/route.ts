@@ -4,10 +4,17 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, extractPgErrorCode } from "@/db";
 import { bookings, payments } from "@/db/schema";
+import {
+  isSafePaymentReturnUrl,
+  isStaleOrBrokenCheckoutUrl,
+  resolvePublicAppUrl,
+} from "@/lib/app-url";
 import { protectMutationApi } from "@/lib/arcjet";
 import { normalizeUserRole, requireAuth } from "@/lib/auth-guard";
 import {
+  BachsConfigError,
   formatBachsErrorMessage,
+  getBachsRuntimeMode,
   initializeBachsPayment,
   type BachsCurrency,
   type BachsPaymentMethod,
@@ -15,6 +22,7 @@ import {
 import { expireStaleBookingHolds } from "@/lib/booking-lifecycle";
 import { getPlatformCommissionPercent } from "@/lib/booking-pricing";
 import { recordEscrowFundedLedger } from "@/lib/payment-ledger";
+import { syncPaymentWithBachs } from "@/lib/payment-settlement";
 
 const initializePaymentSchema = z.object({
   bookingId: z.string().trim().min(1).optional().nullable(),
@@ -45,16 +53,7 @@ const NON_PAYABLE_BOOKING_STATUSES = new Set([
   "disputed",
 ]);
 
-function isSafeCallbackUrl(url: string | undefined, appUrl: string): url is string {
-  if (!url) return false;
-  return (
-    url.startsWith("skilled4u://") ||
-    url.startsWith("skilled4uapp://") ||
-    url.startsWith("skilled4u-customer://") ||
-    url.startsWith("exp://") ||
-    url.startsWith(appUrl)
-  );
-}
+const CHECKOUT_SESSION_REUSE_WINDOW_MS = 25 * 60 * 1000;
 
 export async function POST(req: NextRequest) {
   try {
@@ -94,6 +93,9 @@ export async function POST(req: NextRequest) {
 
     const caller = guard.auth.user;
     const isAdmin = normalizeUserRole(caller.role) === "admin";
+    const publicOrigin = resolvePublicAppUrl(req);
+    const runtimeMode = getBachsRuntimeMode();
+    const isLiveOrRealSandbox = runtimeMode !== "mock_sandbox";
 
     if (!isAdmin && !bookingId) {
       return NextResponse.json(
@@ -159,7 +161,8 @@ export async function POST(req: NextRequest) {
       }
 
       if (
-        booking.status === "pending" &&
+        (booking.status === "pending" || booking.status === "accepted") &&
+        booking.paymentStatus === "unpaid" &&
         booking.holdExpiresAt &&
         booking.holdExpiresAt.getTime() <= Date.now()
       ) {
@@ -204,39 +207,107 @@ export async function POST(req: NextRequest) {
         .limit(1);
 
       if (existingActive) {
+        let currentExisting = existingActive;
+
+        // Proactively verify an initialized payment against Bachs before deciding whether to reuse or supersede
+        if (currentExisting.status === "initialized" && isLiveOrRealSandbox) {
+          const synced = await syncPaymentWithBachs(currentExisting).catch(
+            () => null
+          );
+          if (synced?.payment) {
+            currentExisting = synced.payment;
+          }
+        }
+
         if (
-          existingActive.status === "escrowed" ||
-          existingActive.status === "settling" ||
-          existingActive.status === "settled"
+          currentExisting.status === "escrowed" ||
+          currentExisting.status === "settling" ||
+          currentExisting.status === "settled"
         ) {
           return NextResponse.json(
             {
               error: "Payment for this booking is already funded or settled.",
               code: "ALREADY_PAID",
+              data: currentExisting,
             },
             { status: 409 }
           );
         }
 
-        return NextResponse.json(
-          {
-            data: existingActive,
-            checkout: {
-              reference: existingActive.reference,
-              checkoutUrl: existingActive.checkoutUrl,
-              checkoutSessionId:
-                existingActive.bachsCheckoutSessionId ||
-                existingActive.bachsTransactionId,
-              transactionId: existingActive.bachsTransactionId,
-              currency: existingActive.currency,
-              amount: existingActive.amount,
-              platformFee: existingActive.platformFee,
-              artisanPayout: existingActive.artisanPayout,
-            },
-            idempotent: true,
-          },
-          { status: 200 }
-        );
+        if (currentExisting.status === "initialized") {
+          const ageMs =
+            Date.now() - new Date(currentExisting.createdAt).getTime();
+          const isMockSessionInLiveMode =
+            isLiveOrRealSandbox &&
+            Boolean(
+              currentExisting.bachsCheckoutSessionId?.startsWith("chk_mock_") ||
+                currentExisting.bachsTransactionId?.startsWith("chk_mock_")
+            );
+          const hasBrokenUrl = isStaleOrBrokenCheckoutUrl(
+            currentExisting.checkoutUrl,
+            { isLiveOrRealSandbox }
+          );
+          const isExpiredSession = ageMs >= CHECKOUT_SESSION_REUSE_WINDOW_MS;
+          const amountMismatch = currentExisting.amount !== booking.agreedAmount;
+          const currencyMismatch =
+            currentExisting.currency.toUpperCase() !== currency.toUpperCase();
+
+          const canReuse =
+            !hasBrokenUrl &&
+            !isMockSessionInLiveMode &&
+            !isExpiredSession &&
+            !amountMismatch &&
+            !currencyMismatch;
+
+          if (canReuse && currentExisting.checkoutUrl) {
+            return NextResponse.json(
+              {
+                data: currentExisting,
+                checkout: {
+                  reference: currentExisting.reference,
+                  checkoutUrl: currentExisting.checkoutUrl,
+                  checkoutSessionId:
+                    currentExisting.bachsCheckoutSessionId ||
+                    currentExisting.bachsTransactionId,
+                  transactionId: currentExisting.bachsTransactionId,
+                  currency: currentExisting.currency,
+                  amount: currentExisting.amount,
+                  platformFee: currentExisting.platformFee,
+                  artisanPayout: currentExisting.artisanPayout,
+                  mode: runtimeMode,
+                },
+                idempotent: true,
+              },
+              { status: 200 }
+            );
+          }
+
+          // Supersede broken, mock, expired, or amount-mismatched initialized session so customer gets a fresh checkout
+          const supersededReason = hasBrokenUrl || isMockSessionInLiveMode
+            ? "stale_or_invalid_checkout_url"
+            : isExpiredSession
+              ? "checkout_session_expired"
+              : amountMismatch
+                ? "booking_amount_changed"
+                : "currency_changed";
+
+          await db
+            .update(payments)
+            .set({
+              status: "failed",
+              metadata: {
+                ...(currentExisting.metadata || {}),
+                supersededAt: new Date().toISOString(),
+                supersededReason,
+              },
+            })
+            .where(
+              and(
+                eq(payments.id, currentExisting.id),
+                eq(payments.status, "initialized")
+              )
+            );
+        }
       }
 
       if (!Number.isInteger(booking.agreedAmount) || booking.agreedAmount <= 0) {
@@ -271,15 +342,30 @@ export async function POST(req: NextRequest) {
 
     const commissionPercent = await getPlatformCommissionPercent();
     const reference = `BCHS-S4U-${crypto.randomBytes(6).toString("hex").toUpperCase()}`;
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const resolvedCallbackUrl = isSafeCallbackUrl(callbackUrl, appUrl)
+
+    const finalSuccessReturnUrl = isSafePaymentReturnUrl(
+      callbackUrl,
+      publicOrigin
+    )
       ? callbackUrl
       : isAdmin
-        ? `${appUrl}/admin/payments`
-        : appUrl;
-    const resolvedCancelUrl = isSafeCallbackUrl(cancelUrl, appUrl)
+        ? `${publicOrigin}/admin/payments`
+        : publicOrigin;
+    const finalCancelReturnUrl = isSafePaymentReturnUrl(cancelUrl, publicOrigin)
       ? cancelUrl
-      : resolvedCallbackUrl;
+      : finalSuccessReturnUrl;
+
+    // Always supply HTTPS server callback URLs to Bachs.io so payment verification happens server-side
+    // and Android/iOS mobile apps receive a reliable deep-link handoff back into the app.
+    const successBounceUrl = new URL(`${publicOrigin}/api/v1/payments/callback`);
+    successBounceUrl.searchParams.set("ref", reference);
+    successBounceUrl.searchParams.set("status", "success");
+    successBounceUrl.searchParams.set("returnTo", finalSuccessReturnUrl);
+
+    const cancelBounceUrl = new URL(`${publicOrigin}/api/v1/payments/callback`);
+    cancelBounceUrl.searchParams.set("ref", reference);
+    cancelBounceUrl.searchParams.set("status", "cancel");
+    cancelBounceUrl.searchParams.set("returnTo", finalCancelReturnUrl);
 
     const bachsResult = await initializeBachsPayment({
       amount: resolvedAmount,
@@ -288,8 +374,9 @@ export async function POST(req: NextRequest) {
       customerName: resolvedClientName,
       customerPhone: resolvedClientPhone,
       reference,
-      callbackUrl: resolvedCallbackUrl,
-      cancelUrl: resolvedCancelUrl,
+      callbackUrl: successBounceUrl.toString(),
+      cancelUrl: cancelBounceUrl.toString(),
+      publicOrigin,
       paymentMethods: [paymentMethod as BachsPaymentMethod],
       commissionPercent,
       metadata: {
@@ -414,6 +501,12 @@ export async function POST(req: NextRequest) {
     );
   } catch (error) {
     console.error("POST /api/v1/payments/initialize error:", error);
+    if (error instanceof BachsConfigError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: formatBachsErrorMessage(error) },
       { status: 500 }

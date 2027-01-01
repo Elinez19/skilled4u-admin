@@ -28,6 +28,14 @@ export type BachsPaymentMethod =
 
 export type BachsRuntimeMode = "live" | "bachs_sandbox" | "mock_sandbox";
 
+export class BachsConfigError extends Error {
+  code = "PAYMENT_GATEWAY_NOT_CONFIGURED";
+  constructor(message: string) {
+    super(message);
+    this.name = "BachsConfigError";
+  }
+}
+
 export interface InitializeBachsPaymentInput {
   amount: number;
   currency?: BachsCurrency;
@@ -37,6 +45,7 @@ export interface InitializeBachsPaymentInput {
   reference: string;
   callbackUrl: string;
   cancelUrl?: string;
+  publicOrigin?: string;
   paymentMethods?: BachsPaymentMethod[];
   expiresInMinutes?: number;
   metadata?: Record<string, unknown>;
@@ -193,7 +202,7 @@ export function getBachsClient(): Bachs | null {
   const mode = getBachsRuntimeMode();
   if (mode === "mock_sandbox") {
     if (process.env.NODE_ENV === "production") {
-      throw new Error(
+      throw new BachsConfigError(
         "BACHS_SECRET_KEY is not configured for production. Set a valid sk_live_ or sk_sandbox_ key."
       );
     }
@@ -269,12 +278,14 @@ function mapPaymentMethodCorridors(
     if (method === "card") {
       if (currency === "NGN") {
         corridors.add("NGN_CARD");
+        corridors.add("NGN_BANK_TRANSFER");
       } else {
         corridors.add("USD_CARD");
       }
     } else if (method === "bank_transfer") {
       if (currency === "NGN") {
         corridors.add("NGN_BANK_TRANSFER");
+        corridors.add("NGN_CARD");
       }
     } else if (method === "mobile_money") {
       if (currency === "GHS") corridors.add("MOMO_GHS");
@@ -317,14 +328,24 @@ export async function initializeBachsPayment(
   const client = getBachsClient();
 
   if (!client) {
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+    const appUrl = (
+      input.publicOrigin ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      "http://localhost:3000"
+    ).replace(/\/+$/, "");
     const mockCheckoutId = `chk_mock_${crypto.randomBytes(6).toString("hex")}`;
+    const sandboxUrl = new URL(`${appUrl}/checkout/sandbox`);
+    sandboxUrl.searchParams.set("ref", input.reference);
+    if (input.callbackUrl) {
+      sandboxUrl.searchParams.set("returnTo", input.callbackUrl);
+    }
     return {
       status: true,
-      message: "Bachs.io local mock checkout session initialized (set BACHS_SECRET_KEY=sk_sandbox_... for real sandbox)",
+      message:
+        "Bachs.io local mock checkout session initialized (set BACHS_SECRET_KEY=sk_sandbox_... for real sandbox)",
       data: {
         reference: input.reference,
-        checkoutUrl: `${appUrl}/admin/payments?checkout_ref=${encodeURIComponent(input.reference)}`,
+        checkoutUrl: sandboxUrl.toString(),
         checkoutSessionId: mockCheckoutId,
         transactionId: mockCheckoutId,
         currency,
